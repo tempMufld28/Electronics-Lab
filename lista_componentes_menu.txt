@@ -1,0 +1,250 @@
+SIMULADOR ELECTRÓNICO — LISTA PARA EL MENÚ
+============================================================
+
+Este catálogo organiza los componentes y herramientas solicitados en
+Estructuramenu.pptx. Las subdivisiones de familias amplias (por ejemplo,
+“diodos de todos los tipos”) son una propuesta de catálogo común y extensible;
+no significan que todos deban implementarse en la primera etapa.
+
+Al seleccionar un elemento, la interfaz debe poder mostrar:
+- Su símbolo o representación visual.
+- Sus valores y propiedades editables.
+- Un resumen breve de su función.
+
+La biblioteca debe incluir búsqueda y permitir agregar más tipos y valores
+después. Los microcontroladores quedan fuera de este catálogo inicial y se
+incorporarán en una etapa posterior, cuando el usuario lo solicite.
+
+
+1. FUENTES DE ENERGÍA
+---------------------
+
+1.1 Baterías
+    - Batería de corriente continua
+    - Batería de una o varias celdas
+    Propiedad: Voltaje nominal configurable
+    Propiedad: Polaridad positiva y negativa
+
+1.2 Alimentación y terminales
+    - Terminal VCC
+    - Terminal de voltaje positivo (+)
+    - Terminal de voltaje negativo (-)
+    - Terminal de tierra (GND)
+
+1.3 Generadores
+    - Generador de corriente alterna (CA)
+    Propiedad: Amplitud, frecuencia y forma de onda configurables
+
+
+2. SALIDAS
+----------
+
+2.1 LED
+    - LED indicador
+    - LED de alta luminosidad
+    - LED RGB
+    - LED bicolor
+    - LED infrarrojo
+    - LED ultravioleta
+    Propiedad: Color y parámetros eléctricos configurables cuando correspondan
+
+2.2 Motores
+    - Motor de corriente continua
+    - Motor paso a paso
+    - Motor de corriente alterna
+    - Motor sin escobillas (BLDC)
+
+2.3 Servomotores
+    - Servo posicional
+    - Servo de rotación continua
+    Propiedad: Ángulo o velocidad configurable según el tipo
+
+2.4 Displays
+    - Display de 7 segmentos
+    - Display alfanumérico de 14 o 16 segmentos
+    - Matriz de puntos LED
+    
+    
+
+
+3. ENTRADAS
+-----------
+
+3.1 Interruptores
+    - Interruptor SPST (un polo, una posición)
+    - Interruptor SPDT (un polo, dos posiciones)
+    - Interruptor DPST (dos polos, una posición)
+    - Interruptor DPDT (dos polos, dos posiciones)
+    - Interruptor deslizante o selector
+
+3.2 Pulsadores
+    - Pulsador momentáneo normalmente abierto (NO)
+    - Pulsador momentáneo normalmente cerrado (NC)
+    - Pulsador con enclavamiento
+
+3.3 Relevadores
+    - Relevador electromecánico
+    - Relevador de estado sólido (SSR)
+    - Relevador tipo reed
+    Propiedad: Contactos NO, NC y común (COM), según el modelo
+
+
+4. SEMICONDUCTORES
+------------------
+
+4.1 Diodos
+    - Diodo rectificador
+    - Diodo de señal
+    - Diodo de conmutación rápida
+    - Diodo Schottky
+    - Diodo Zener
+    - Diodo TVS (protección contra transitorios)
+    - Diodo varicap o varactor
+    - Fotodiodo
+    - Diodo láser
+
+4.2 Transistores
+    - BJT NPN
+    - BJT PNP
+    - JFET de canal N
+    - JFET de canal P
+    - MOSFET de canal N
+    - MOSFET de canal P
+    - MOSFET de enriquecimiento o agotamiento
+    - IGBT
+    - Fototransistor
+    - Par Darlington
+
+
+5. CHIPS Y CIRCUITOS INTEGRADOS
+-------------------------------
+
+5.1 Compuertas lógicas
+    - AND
+    - OR
+    - NOT (inversor)
+    - NAND
+    - NOR
+    - XOR
+    - XNOR
+
+5.2 Flip-flops
+    - SR
+    - D
+    - JK
+    - T
+
+5.3 Temporizador 555
+    - Circuito con temporizador 555
+    Propiedad: Modos monoestable y astable
+
+5.4 Amplificadores
+    - Amplificador operacional
+    - Amplificador de audio
+    - Amplificador de instrumentación
+
+5.5 Registros
+    - Registro de desplazamiento
+    - Registro de entrada serie y salida serie
+    - Registro de entrada serie y salida paralela
+    - Registro de entrada paralela y salida serie
+    - Registro de entrada paralela y salida paralela
+
+5.6 Buffers
+    - Buffer lógico
+    - Buffer triestado
+    - Driver de línea
+
+
+6. RESISTENCIAS
+---------------
+
+6.1 Resistencias de valor fijo
+    - Película de carbón
+    - Película metálica
+    - Bobinada
+
+6.2 Resistencias variables
+    - Potenciómetro
+    - Reóstato
+    - Trimmer o potenciómetro de ajuste
+
+6.3 Resistencias dependientes del entorno
+    - Fotoresistencia (LDR)
+    - Termistor NTC
+    - Termistor PTC
+
+6.4 Valores y propiedades
+    Propiedad: Resistencia nominal configurable
+    Propiedad: Tolerancia y potencia nominal, cuando el modelo lo permita
+
+
+7. CAPACITORES
+--------------
+
+7.1 Capacitores fijos
+    - Cerámico
+    - Electrolítico de aluminio
+    - Tantalio
+    - Película (poliéster o polipropileno)
+    - Mica
+
+7.2 Capacitores variables
+    - Capacitor ajustable
+    - Trimmer capacitivo
+
+7.3 Otros
+    - Supercapacitor
+
+7.4 Valores y propiedades
+    Propiedad: Capacitancia configurable
+    Propiedad: Polaridad en los modelos que la requieran
+    Propiedad: Voltaje nominal, cuando el modelo lo permita
+
+
+8. HERRAMIENTAS DE MEDICIÓN Y SEÑAL
+-----------------------------------
+
+8.1 Instrumentos de medición
+    - Osciloscopio
+    - Voltímetro
+    - Amperímetro
+
+8.2 Generación de señales
+    - Generador de señales
+
+8.3 Componentes y equipo magnético
+    - Transformador elevador
+    - Transformador reductor
+    - Transformador de aislamiento
+
+
+9. HERRAMIENTAS DE EDICIÓN DE LA CUADRÍCULA
+-------------------------------------------
+
+Estas opciones pertenecen a la barra de herramientas, no a la biblioteca de
+componentes:
+- Seleccionar y arrastrar
+- Cortar
+- Copiar
+- Cambiar el color del cable
+- Acercar y alejar (zoom)
+- Ajustar el tamaño de la cuadrícula
+
+
+10. ELEMENTOS DE NAVEGACIÓN DEL MENÚ
+-----------------------------------
+
+- Buscar componentes
+- Guardar
+- Guardar como
+- Abrir circuito
+- Volver a la cuadrícula
+- Elegir tipo de cuadrícula
+- Abrir circuitos de ejemplo
+- Pestaña de cuadrícula
+- Pestaña de simulación
+- Pestaña de tablas de verdad
+
+
+FIN DEL CATÁLOGO
