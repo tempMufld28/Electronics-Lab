@@ -3,3 +3,4 @@
 .env.*
 !.env.example
 /Pruebas_y_errores/
+/simbolos_referencia/
