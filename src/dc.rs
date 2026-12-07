@@ -40,16 +40,27 @@ pub struct Readings {
     pub meter_errors: HashMap<u64, String>,
 }
 
+#[cfg(test)]
 pub fn measure(c: &Circuit) -> Result<Readings, String> {
+    measure_at(c, 0.)
+}
+
+pub fn measure_at(c: &Circuit, time: f64) -> Result<Readings, String> {
     let mut relays = HashSet::new();
     for _ in 0..32 {
-        let mut readings = solve_contacts(c, &relays)?;
+        let mut readings = solve_contacts(c, &relays, time)?;
         let next = c
             .components
             .iter()
             .filter(|p| {
-                p.kind.starts_with("Relevador")
-                    && readings.volts[&p.id].abs() >= p.value.abs().max(0.001)
+                p.kind.starts_with("Relevador") && {
+                    let v = readings.volts[&p.id];
+                    (if p.schematic_pins && p.kind.contains("estado sólido") {
+                        v
+                    } else {
+                        v.abs()
+                    }) >= p.value.abs().max(0.001)
+                }
             })
             .map(|p| p.id)
             .collect();
@@ -62,7 +73,7 @@ pub fn measure(c: &Circuit) -> Result<Readings, String> {
     Err("Los contactos del relevador no alcanzan un estado estable".into())
 }
 
-fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String> {
+fn solve_contacts(c: &Circuit, relays: &HashSet<u64>, time: f64) -> Result<Readings, String> {
     let mut ids = HashMap::<Point, usize>::new();
     for p in c
         .components
@@ -96,7 +107,11 @@ fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String
         }
         let pins = part.terminals();
         if k.contains("relevador") {
-            join(pins[2], pins[if relays.contains(&part.id) { 3 } else { 4 }]);
+            if relays.contains(&part.id) {
+                join(pins[2], pins[3]);
+            } else if let Some(nc) = pins.get(4) {
+                join(pins[2], *nc);
+            }
         } else if k.contains("dpdt") {
             join(pins[3], pins[if part.enabled { 4 } else { 5 }]);
             if !part.enabled {
@@ -118,6 +133,7 @@ fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String
     let mut nets = HashMap::new();
     let mut edges = Vec::new();
     let mut transistors = Vec::new();
+    let mut digital = Vec::new();
     let mut sources = 0;
     let mut reference = None;
     for part in &c.components {
@@ -130,7 +146,7 @@ fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String
         if rail {
             b = grounds.ok_or("Conecta una referencia GND para las terminales de alimentación")?;
         }
-        if matches!(k.as_str(), "voltímetro" | "amperímetro") {
+        if matches!(k.as_str(), "voltímetro" | "amperímetro" | "osciloscopio") {
             let first = root(&mut parent, ids[&a]);
             let second = root(&mut parent, ids[&b]);
             let message = if k == "amperímetro" && first == second {
@@ -150,6 +166,27 @@ fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String
             let n = nets.len();
             *nets.entry(r).or_insert(n)
         };
+        let gate = crate::logic::gate_name(&part.kind);
+        if gate.is_some() || part.chip.is_some() {
+            let pins = part.terminals();
+            let output = if let Some(chip) = &part.chip {
+                if chip.inputs.len() > 12 || chip.values.len() != 1usize << chip.inputs.len() {
+                    return Err(format!("Definición inválida de {}", part.label));
+                }
+                chip.inputs.len()
+            } else {
+                1
+            };
+            let inputs = pins
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != output)
+                .map(|(_, p)| net(*p))
+                .collect::<Vec<_>>();
+            let out = pins[output];
+            digital.push((part, inputs, net(out)));
+            continue;
+        }
         if k.starts_with("bjt ") {
             let pins = part.terminals();
             transistors.push((
@@ -169,7 +206,11 @@ fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String
             return Err(format!("Sin modelo de CC para {}", part.kind));
         }
         let (a, b) = (net(a), net(b));
-        let (kind, v) = if k.contains("batería") || rail {
+        let (kind, v) = if part.kind == crate::model::AC_GENERATOR {
+            sources += 1;
+            reference.get_or_insert(b);
+            (0, part.ac.unwrap_or_default().voltage(part.value, time)?)
+        } else if k.contains("batería") || rail {
             sources += 1;
             reference.get_or_insert(b);
             (
@@ -192,7 +233,11 @@ fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String
         ) {
             (2, 0.7)
         } else if k.contains("relevador") {
-            (1, 400.)
+            let r = part.control_ohms.unwrap_or(400.);
+            if !r.is_finite() || r <= 0. {
+                return Err(format!("Resistencia de control inválida en {}", part.label));
+            }
+            (1, r)
         } else if k.starts_with("interruptor") || k.starts_with("pulsador") {
             if part.enabled != k.contains("(nc)") {
                 (1, 0.001)
@@ -202,24 +247,39 @@ fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String
         } else if k == "amperímetro" {
             sources += 1;
             (0, 0.)
-        } else if k == "voltímetro" {
+        } else if k == "voltímetro" || k == "osciloscopio" {
             (3, 0.)
         } else {
             return Err(format!("Sin modelo de CC para {}", part.kind));
         };
         edges.push((part.id, a, b, kind, v));
     }
-    let g = grounds
-        .and_then(|p| nets.get(&root(&mut parent, ids[&p])).copied())
-        .or(reference)
-        .ok_or("Se necesita una batería o una referencia GND")?;
+    let ground = grounds.and_then(|p| {
+        let r = root(&mut parent, ids[&p]);
+        if digital.is_empty() {
+            nets.get(&r).copied()
+        } else {
+            let n = nets.len();
+            Some(*nets.entry(r).or_insert(n))
+        }
+    });
+    let g = if let Some(g) = ground.or(reference) {
+        g
+    } else if !digital.is_empty() {
+        let n = nets.len();
+        nets.insert(usize::MAX, n);
+        n
+    } else {
+        return Err("Se necesita una fuente de tensión o una referencia GND".into());
+    };
     let n = nets.len() + sources;
     if n > 512 {
         return Err("Red demasiado grande para el cálculo de CC".into());
     }
     let mut active = vec![false; edges.len()];
     let mut junctions = vec![[false; 2]; transistors.len()];
-    for _ in 0..64 {
+    let mut levels = vec![false; digital.len()];
+    for _ in 0..64 + digital.len() {
         let mut m = vec![vec![0.; n + 1]; n];
         let mut j = nets.len();
         for (i, &(_, a, b, k, v)) in edges.iter().enumerate() {
@@ -264,6 +324,24 @@ fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String
                 }
             }
         }
+        for (i, (_, inputs, out)) in digital.iter().enumerate() {
+            // Each logic input has a weak pull-down; Y drives through 50 ohms.
+            for &input in inputs {
+                m[input][input] += 1e-6;
+                m[input][g] -= 1e-6;
+                m[g][input] -= 1e-6;
+                m[g][g] += 1e-6;
+            }
+            let conductance = 1. / 50.;
+            m[*out][*out] += conductance;
+            m[*out][g] -= conductance;
+            m[g][*out] -= conductance;
+            m[g][g] += conductance;
+            if levels[i] {
+                m[*out][n] += 5. * conductance;
+                m[g][n] -= 5. * conductance;
+            }
+        }
         m[g].fill(0.);
         m[g][g] = 1.;
         let x = solve(m).ok_or("Red flotante o fuentes incompatibles: revisa las conexiones")?;
@@ -301,6 +379,18 @@ fn solve_contacts(c: &Circuit, relays: &HashSet<u64>) -> Result<Readings, String
                     changed = true;
                 }
             }
+        }
+        for (i, (part, inputs, out)) in digital.iter().enumerate() {
+            let bits = inputs.iter().map(|&pin| x[pin] - x[g] >= 2.5);
+            let next = if let Some(chip) = &part.chip {
+                chip.evaluate(bits)
+                    .ok_or_else(|| format!("Función inválida en {}", part.label))?
+            } else {
+                crate::logic::gate_value(crate::logic::gate_name(&part.kind).unwrap(), bits)
+            };
+            changed |= next != levels[i];
+            levels[i] = next;
+            values.volts.insert(part.id, x[*out] - x[g]);
         }
         if !changed {
             values.meter_errors = meter_errors;
@@ -430,5 +520,48 @@ mod tests {
             assert!((readings.volts[&4] - 9. * sign).abs() < 1e-10);
             assert!(readings.meter_errors.contains_key(&5));
         }
+    }
+    #[test]
+    fn solid_state_relay_needs_positive_control_and_preserves_legacy_pins() {
+        let mut c = Circuit::default();
+        for (i, kind) in ["Batería", "Relevador de estado sólido (SSR)", "Bobinada"]
+            .iter()
+            .enumerate()
+        {
+            c.add(
+                (*kind).into(),
+                Point {
+                    x: 0,
+                    y: 4 * i as i32,
+                },
+            );
+        }
+        let p: Vec<_> = c.components.iter().map(|c| c.terminals()).collect();
+        assert_eq!(p[1].len(), 4);
+        for (a, b) in [
+            (p[0][0], p[1][0]),
+            (p[0][1], p[1][1]),
+            (p[0][0], p[1][2]),
+            (p[1][3], p[2][0]),
+            (p[2][1], p[0][1]),
+        ] {
+            c.wires.push(Wire {
+                a,
+                b,
+                corners: vec![],
+                color: [0; 3],
+            });
+        }
+        c.components[1].control_ohms = Some(800.);
+        for (voltage, on) in [(4., false), (6., true), (-6., false)] {
+            c.components[0].value = voltage;
+            let r = measure(&c).unwrap();
+            assert_eq!(r.relays.contains(&2), on);
+            assert!((r.amps[&2] - voltage / 800.).abs() < 1e-9);
+            assert!((r.amps[&3] - if on { voltage / 1000. } else { 0. }).abs() < 1e-9);
+        }
+        c.components[1].schematic_pins = false;
+        assert_eq!(c.components[1].terminals().len(), 5);
+        assert_eq!(c.components[1].pin_labels()[4], "NC");
     }
 }

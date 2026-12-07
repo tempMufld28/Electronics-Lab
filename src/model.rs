@@ -6,6 +6,55 @@ pub struct Point {
     pub y: i32,
 }
 
+pub const AC_GENERATOR: &str = "Generador de corriente alterna (CA)";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Waveform {
+    #[default]
+    Senoidal,
+    Cuadrada,
+    Triangular,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AcSettings {
+    pub hz: f64,
+    pub waveform: Waveform,
+}
+impl Default for AcSettings {
+    fn default() -> Self {
+        Self {
+            hz: 60.,
+            waveform: Waveform::Senoidal,
+        }
+    }
+}
+impl AcSettings {
+    pub fn voltage(self, peak: f64, time: f64) -> Result<f64, String> {
+        if !self.hz.is_finite() || self.hz <= 0. || !peak.is_finite() || peak < 0. {
+            return Err("Revisa la amplitud y la frecuencia del generador de CA".into());
+        }
+        let phase = (time * self.hz).rem_euclid(1.);
+        let unit = match self.waveform {
+            Waveform::Senoidal => (std::f64::consts::TAU * phase).sin(),
+            Waveform::Cuadrada => {
+                if phase < 0.5 {
+                    1.
+                } else {
+                    -1.
+                }
+            }
+            Waveform::Triangular => 1. - 4. * ((phase + 0.25).fract() - 0.5).abs(),
+        };
+        let volts = unit * peak;
+        if volts.is_finite() {
+            Ok(volts)
+        } else {
+            Err("Señal de CA fuera de rango".into())
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Component {
     pub id: u64,
@@ -20,6 +69,12 @@ pub struct Component {
     pub enabled: bool,
     #[serde(default = "default_led_color")]
     pub led_color: [u8; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ac: Option<AcSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chip: Option<crate::logic::ChipPart>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_ohms: Option<f64>,
 }
 
 fn default_led_color() -> [u8; 3] {
@@ -28,6 +83,15 @@ fn default_led_color() -> [u8; 3] {
 
 impl Component {
     pub fn pins(&self) -> (Point, Point) {
+        if let Some(chip) = &self.chip {
+            let out = self.grid_pin((2, 0));
+            let input = if chip.inputs.is_empty() {
+                out
+            } else {
+                self.grid_pin((-2, -(chip.inputs.len() as i32 / 2)))
+            };
+            return (input, out);
+        }
         let layout = self
             .schematic_pins
             .then(|| crate::parts::symbol_pin_layout(&self.kind))
@@ -150,6 +214,27 @@ impl Circuit {
         }
     }
 
+    pub fn place_catalog(
+        &mut self,
+        kind: String,
+        pos: Point,
+        chip: Option<&crate::logic::ChipPart>,
+    ) {
+        self.place(
+            if chip.is_some() {
+                "Chip lógico".into()
+            } else {
+                kind
+            },
+            pos,
+        );
+        if let Some(chip) = chip {
+            let part = self.components.last_mut().unwrap();
+            part.label = format!("{} {}", chip.name, part.id);
+            part.chip = Some(chip.clone());
+        }
+    }
+
     pub fn place(&mut self, kind: String, pos: Point) {
         let ammeter = kind == "Amperímetro";
         self.add(kind, pos);
@@ -213,7 +298,10 @@ impl Circuit {
 
     pub fn add(&mut self, kind: String, pos: Point) {
         self.next_id += 1;
-        let value = if kind.to_lowercase().contains("batería") {
+        let ac = (kind == AC_GENERATOR).then(AcSettings::default);
+        let value = if ac.is_some() {
+            5.
+        } else if kind.to_lowercase().contains("batería") {
             9.0
         } else if kind.starts_with("Relevador") {
             5.0
@@ -237,7 +325,10 @@ impl Circuit {
             schematic_pins,
             value,
             enabled,
+            chip: None,
+            control_ohms: None,
             led_color: default_led_color(),
+            ac,
         });
     }
 }

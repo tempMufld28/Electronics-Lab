@@ -2,7 +2,16 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
-const GATES: [&str; 7] = ["AND", "OR", "NOT", "NAND", "NOR", "XOR", "XNOR"];
+const GATES: [&str; 8] = [
+    "AND",
+    "OR",
+    "NOT",
+    "NAND",
+    "NOR",
+    "XOR",
+    "XNOR",
+    "Relevador",
+];
 const MAX_TABLE_INPUTS: usize = 12;
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -12,11 +21,47 @@ enum Signal {
     Low,
     High,
 }
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct ChipPart {
-    name: String,
-    inputs: Vec<String>,
-    values: Vec<bool>,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChipPart {
+    pub name: String,
+    pub inputs: Vec<String>,
+    pub values: Vec<bool>,
+}
+impl ChipPart {
+    pub fn catalog_name(&self) -> String {
+        format!("Chip · {}", self.name)
+    }
+    pub fn evaluate(&self, pins: impl Iterator<Item = bool>) -> Option<bool> {
+        if self.inputs.len() > MAX_TABLE_INPUTS || self.values.len() != 1usize << self.inputs.len()
+        {
+            return None;
+        }
+        self.values
+            .get(pins.fold(0, |i, v| 2 * i + usize::from(v)))
+            .copied()
+    }
+}
+
+pub fn gate_name(kind: &str) -> Option<&str> {
+    let name = kind.strip_suffix(" (inversor)").unwrap_or(kind);
+    GATES[..7].contains(&name).then_some(name)
+}
+pub fn gate_value(kind: &str, mut pins: impl Iterator<Item = bool>) -> bool {
+    match kind {
+        "NOT" => !pins.next().unwrap_or(false),
+        "AND" => pins.all(|v| v),
+        "NAND" => !pins.all(|v| v),
+        "OR" => pins.any(|v| v),
+        "NOR" => !pins.any(|v| v),
+        "XOR" | "XNOR" => pins.fold(kind == "XNOR", |a, b| a ^ b),
+        "Relevador" => {
+            let coil = pins.next().unwrap_or(false);
+            let nc = pins.next().unwrap_or(false);
+            let no = pins.next().unwrap_or(false);
+            if coil { no } else { nc }
+        }
+        _ => false,
+    }
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 enum Part {
@@ -33,6 +78,7 @@ impl Part {
     fn arity(&self) -> usize {
         match self {
             Self::Gate(s) if s == "NOT" => 1,
+            Self::Gate(s) if s == "Relevador" => 3,
             Self::Gate(_) => 2,
             Self::Chip(c) => c.inputs.len(),
         }
@@ -105,7 +151,7 @@ impl Network {
                 return Err("Ruta con pin inválido".into());
             }
             if !valid_part
-                || (if matches!(&n.part,Part::Gate(k) if k!="NOT") {
+                || (if matches!(&n.part,Part::Gate(k) if k!="NOT" && k!="Relevador") {
                     n.pins.len() < 2
                 } else {
                     n.pins.len() != n.part.arity()
@@ -138,18 +184,10 @@ impl Network {
     fn evaluate(&self, inputs: &[bool]) -> Vec<bool> {
         let mut gates = Vec::with_capacity(self.nodes.len());
         for n in &self.nodes {
-            let mut pins = n.pins.iter().map(|s| s.value(inputs, &gates));
+            let pins = n.pins.iter().map(|s| s.value(inputs, &gates));
             let v = match &n.part {
-                Part::Chip(c) => c.values[pins.fold(0, |i, v| 2 * i + usize::from(v))],
-                Part::Gate(k) => match k.as_str() {
-                    "NOT" => !pins.next().unwrap(),
-                    "AND" => pins.all(|v| v),
-                    "NAND" => !pins.all(|v| v),
-                    "OR" => pins.any(|v| v),
-                    "NOR" => !pins.any(|v| v),
-                    "XOR" | "XNOR" => pins.fold(k == "XNOR", |a, b| a ^ b),
-                    _ => unreachable!(),
-                },
+                Part::Chip(c) => c.evaluate(pins).unwrap_or(false),
+                Part::Gate(k) => gate_value(k, pins),
             };
             gates.push(v);
         }
@@ -239,6 +277,15 @@ struct ChipDefinition {
     name: String,
     circuit: Network,
 }
+impl ChipDefinition {
+    fn compact(&self) -> Result<ChipPart, String> {
+        Ok(ChipPart {
+            name: self.name.clone(),
+            inputs: self.circuit.channels.clone(),
+            values: self.circuit.table()?,
+        })
+    }
+}
 #[derive(Default)]
 pub struct Editor {
     table_tab: bool,
@@ -300,6 +347,19 @@ fn choose(ui: &mut egui::Ui, s: &mut Signal, channels: &[String], count: usize) 
     old != *s
 }
 impl Editor {
+    pub fn library(&mut self) -> &[ChipPart] {
+        if !self.loaded {
+            self.loaded = true;
+            if let Err(e) = self.load_catalog() {
+                self.message = e;
+            }
+        }
+        &self.chips
+    }
+    pub fn chip(&self, kind: &str) -> Option<&ChipPart> {
+        let name = kind.strip_prefix("Chip · ")?;
+        self.chips.iter().find(|c| c.name == name)
+    }
     fn load_catalog(&mut self) -> Result<(), String> {
         let dir = catalog()?;
         if !dir.exists() {
@@ -313,12 +373,7 @@ impl Editor {
             let def: ChipDefinition =
                 serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;
-            let values = def.circuit.table()?;
-            self.chips.push(ChipPart {
-                name: def.name,
-                inputs: def.circuit.channels,
-                values,
-            });
+            self.chips.push(def.compact()?);
         }
         Ok(())
     }
@@ -333,24 +388,20 @@ impl Editor {
                 "Usa letras, números, espacios, guiones o guiones bajos para el nombre.".into(),
             );
         }
-        let values = self.net.table()?;
-        let dir = catalog()?;
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let data = serde_json::to_vec_pretty(&ChipDefinition {
+        let def = ChipDefinition {
             name: name.into(),
             circuit: self.net.clone(),
-        })
-        .map_err(|e| e.to_string())?;
+        };
+        let chip = def.compact()?;
+        let dir = catalog()?;
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let data = serde_json::to_vec_pretty(&def).map_err(|e| e.to_string())?;
         let path = dir.join(format!("{name}.json"));
         if path.exists() {
             return Err("Ya existe un chip con ese nombre.".into());
         }
         fs::write(path, data).map_err(|e| e.to_string())?;
-        self.chips.push(ChipPart {
-            name: name.into(),
-            inputs: self.net.channels.clone(),
-            values,
-        });
+        self.chips.push(chip);
         Ok(())
     }
     fn insert(&mut self, part: Part, pos: [i32; 2]) {
@@ -678,15 +729,60 @@ impl Editor {
                 center,
                 rotate(6., (node.pins.len() as f32 + 0.5).max(2.), node.turns).abs() * step,
             );
-            p.rect_filled(
-                rect,
-                5.,
-                if simulation.as_ref().is_some_and(|(_, g)| g[i]) {
-                    super::GREEN
-                } else {
-                    super::BLUE
-                },
-            );
+            let color = if simulation.as_ref().is_some_and(|(_, g)| g[i]) {
+                super::GREEN
+            } else {
+                Color32::LIGHT_GRAY
+            };
+            match &node.part {
+                Part::Gate(g) if g == "Relevador" => {
+                    let pt = |x, y| center + rotate(x, y, node.turns) * step;
+                    let line = |a: (f32, f32), b: (f32, f32)| {
+                        p.line_segment(
+                            [pt(a.0, a.1), pt(b.0, b.1)],
+                            Stroke::new(2. * scale, color),
+                        );
+                    };
+                    line((-3., -1.), (-1.5, -1.));
+                    p.rect_stroke(
+                        Rect::from_two_pos(pt(-1.5, -1.3), pt(-0.75, -0.7)),
+                        1.,
+                        Stroke::new(1.5 * scale, color),
+                        egui::StrokeKind::Inside,
+                    );
+                    for y in [0., 1.] {
+                        line((-3., y), (-0.2, y));
+                    }
+                    let active = simulation
+                        .as_ref()
+                        .is_some_and(|(inputs, gates)| node.pins[0].value(inputs, gates));
+                    line((-0.2, if active { 1. } else { 0. }), (1., 0.));
+                    line((1., 0.), (3., 0.));
+                }
+                Part::Gate(g) => {
+                    let h = (node.pins.len() as f32 * 0.5).max(1.);
+                    let ys = (0..node.pins.len())
+                        .map(|j| (j as f32 - (node.pins.len() as f32 - 1.) * 0.5) / h)
+                        .collect::<Vec<_>>();
+                    crate::gate_symbol::draw(
+                        &p,
+                        g,
+                        |x, y| center + rotate(x * 3., y * h, node.turns) * step,
+                        &ys,
+                        color,
+                        2. * scale,
+                    );
+                }
+                Part::Chip(_) => {
+                    p.rect_filled(rect, 4., super::DARK);
+                    p.rect_stroke(
+                        rect,
+                        4.,
+                        Stroke::new(2. * scale, color),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
             if !self.sim_tab && self.selected.contains(&i) {
                 p.rect_stroke(
                     rect,
@@ -696,12 +792,25 @@ impl Editor {
                 );
             }
             p.text(
-                center,
-                Align2::CENTER_CENTER,
+                rect.center_top() - vec2(0., 2. * scale),
+                Align2::CENTER_BOTTOM,
                 format!("G{}  {}", i + 1, node.part.name()),
                 FontId::proportional(14. * scale),
                 Color32::WHITE,
             );
+            if let Part::Gate(g) = &node.part
+                && g == "Relevador"
+            {
+                for (j, label) in ["CTRL", "NC", "NO"].into_iter().enumerate() {
+                    p.text(
+                        pin_pos(i, j, 3) + vec2(4., -2.) * scale,
+                        Align2::LEFT_BOTTOM,
+                        label,
+                        FontId::proportional(10. * scale),
+                        Color32::LIGHT_GRAY,
+                    );
+                }
+            }
             if self.sim_tab {
                 continue;
             }
@@ -724,7 +833,7 @@ impl Editor {
                 });
             }
             r.context_menu(|ui| {
-                if matches!(&node.part,Part::Gate(k) if k!="NOT") {
+                if matches!(&node.part,Part::Gate(k) if k!="NOT" && k!="Relevador") {
                     ui.horizontal(|ui| {
                         ui.label("Entradas");
                         let mut n = node.pins.len();
@@ -751,6 +860,7 @@ impl Editor {
                 p.circle_filled(pos, 5. * scale, Color32::WHITE);
                 let label = match &node.part {
                     Part::Chip(c) => c.inputs[j].clone(),
+                    Part::Gate(g) if g == "Relevador" => ["Control", "NC", "NO"][j].into(),
                     _ => format!("Entrada {}", j + 1),
                 };
                 if ui
@@ -937,12 +1047,7 @@ impl Editor {
     }
     fn show_inner(&mut self, ctx: &egui::Context) -> bool {
         let mut home = false;
-        if !self.loaded {
-            self.loaded = true;
-            if let Err(e) = self.load_catalog() {
-                self.message = e
-            }
-        }
+        self.library();
         egui::TopBottomPanel::top("logic_menu").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Menú principal").clicked() {
@@ -1230,7 +1335,7 @@ impl Editor {
                     if ui.button("Crear chip del circuito").clicked() {
                         self.message = self
                             .create_chip()
-                            .map(|_| "Chip guardado en Mis chips".into())
+                            .map(|_| "Chip disponible en Mis chips de ambos editores".into())
                             .unwrap_or_else(|e| e)
                     }
                 });
@@ -1447,6 +1552,89 @@ mod tests {
             let mut network = Network::default();
             network.synthesize(&rows);
             assert_eq!(network.table().unwrap(), rows);
+        }
+    }
+    #[test]
+    fn exported_chip_drives_schematic_relay_after_json_round_trip() {
+        use crate::model::{Circuit, Point, Wire};
+        let mut net = Network {
+            channels: vec!["Permiso".into(), "Marcha".into()],
+            ..Default::default()
+        };
+        net.output = net.gate("AND", vec![Signal::Input(0), Signal::Input(1)]);
+        let def = ChipDefinition {
+            name: "Mando".into(),
+            circuit: net,
+        };
+        let saved = serde_json::to_vec(&def).unwrap();
+        let chip = serde_json::from_slice::<ChipDefinition>(&saved)
+            .unwrap()
+            .compact()
+            .unwrap();
+        let mut c = Circuit::default();
+        c.place_catalog(chip.catalog_name(), Point { x: 0, y: 0 }, Some(&chip));
+        assert_eq!(c.components[0].pin_labels(), ["Permiso", "Marcha", "Y"]);
+        for (i, k) in [
+            "Batería",
+            "Batería",
+            "Relevador electromecánico",
+            "NOT (inversor)",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            c.add(
+                k.into(),
+                Point {
+                    x: 10,
+                    y: 5 * i as i32,
+                },
+            );
+        }
+        c.components[3].value = 3.;
+        let t: Vec<_> = c.components.iter().map(|p| p.terminals()).collect();
+        for (a, b) in [
+            (t[1][0], t[0][0]),
+            (t[2][0], t[0][1]),
+            (t[1][1], t[2][1]),
+            (t[0][2], t[3][0]),
+            (t[3][1], t[1][1]),
+            (t[0][2], t[4][0]),
+        ] {
+            c.wires.push(Wire {
+                a,
+                b,
+                corners: vec![],
+                color: [0; 3],
+            });
+        }
+        let mut c: Circuit = serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        for row in 0..4 {
+            c.components[1].value = if row & 2 != 0 { 5. } else { 0. };
+            c.components[2].value = if row & 1 != 0 { 5. } else { 0. };
+            let r = crate::dc::measure_at(&c, 0.).unwrap();
+            assert_eq!(r.volts[&1] >= 2.5, row == 3);
+            assert_eq!(r.volts[&5] >= 2.5, row != 3);
+            assert_eq!(r.relays.contains(&4), row == 3);
+        }
+    }
+
+    #[test]
+    fn logic_relay_selects_the_rest_or_active_contact() {
+        let mut n = Network::default();
+        n.output = n.gate(
+            "Relevador",
+            vec![Signal::Input(0), Signal::Input(1), Signal::Input(2)],
+        );
+        for (row, v) in n.table().unwrap().into_iter().enumerate() {
+            assert_eq!(
+                v,
+                if row & 4 != 0 {
+                    row & 1 != 0
+                } else {
+                    row & 2 != 0
+                }
+            );
         }
     }
 }

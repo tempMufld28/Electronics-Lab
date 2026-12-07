@@ -3,7 +3,13 @@ use eframe::egui::{self, Color32, Pos2, Stroke, vec2};
 
 pub fn pins(kind: &str) -> Vec<&'static str> {
     let k = kind.to_lowercase();
-    if k.contains("batería") || matches!(k.as_str(), "voltímetro" | "amperímetro") {
+    if crate::logic::gate_name(kind) == Some("NOT") {
+        vec!["A", "Y"]
+    } else if k == "osciloscopio" {
+        vec!["SIG", "REF"]
+    } else if kind == crate::model::AC_GENERATOR {
+        vec!["OUT", "REF"]
+    } else if k.contains("batería") || matches!(k.as_str(), "voltímetro" | "amperímetro") {
         vec!["+", "−"]
     } else if k == "fototransistor" {
         vec!["C", "E"]
@@ -50,7 +56,17 @@ pub fn pins(kind: &str) -> Vec<&'static str> {
 }
 pub fn symbol_pin_layout(kind: &str) -> Option<&'static [(i32, i32)]> {
     let k = kind.to_lowercase();
-    if k.starts_with("transformador") {
+    if k.starts_with("relevador de estado sólido") {
+        Some(&[(-1, -1), (-1, 1), (1, -1), (1, 1)])
+    } else if k.starts_with("relevador") {
+        Some(&[(-1, -1), (-1, 1), (0, 1), (1, -1), (1, 1)])
+    } else if let Some(g) = crate::logic::gate_name(kind) {
+        if g == "NOT" {
+            Some(&[(-1, 0), (1, 0)])
+        } else {
+            Some(&[(-1, -1), (1, 0), (-1, 1)])
+        }
+    } else if k.starts_with("transformador") {
         Some(&[(-1, -1), (-1, 1), (1, -1), (1, 1)])
     } else if k == "fototransistor" {
         Some(&[(0, -1), (0, 1)])
@@ -64,7 +80,48 @@ pub fn symbol_pin_layout(kind: &str) -> Option<&'static [(i32, i32)]> {
     }
 }
 impl Component {
+    pub fn pin_labels(&self) -> Vec<&str> {
+        if self.schematic_pins && self.kind.starts_with("Relevador de estado sólido") {
+            return vec!["+", "−", "T1", "T2"];
+        }
+        if let Some(chip) = &self.chip {
+            chip.inputs
+                .iter()
+                .map(String::as_str)
+                .chain(["Y"])
+                .collect()
+        } else {
+            pins(&self.kind)
+        }
+    }
+    pub fn half_size(&self, step: f32) -> egui::Vec2 {
+        let size = if self.chip.is_some() {
+            vec2(2., self.chip_height())
+        } else if self.schematic_pins {
+            vec2(1., 1.)
+        } else {
+            vec2(1., 0.64)
+        };
+        if self.rotation % 180 == 0 {
+            size * step
+        } else {
+            vec2(size.y, size.x) * step
+        }
+    }
+    pub fn chip_height(&self) -> f32 {
+        self.chip
+            .as_ref()
+            .map_or(1., |c| (c.inputs.len() as f32 / 2.).ceil().max(1.))
+    }
+
     pub fn terminals(&self) -> Vec<Point> {
+        if let Some(chip) = &self.chip {
+            let n = chip.inputs.len() as i32;
+            return (0..n)
+                .map(|i| self.grid_pin((-2, i - n / 2)))
+                .chain([self.grid_pin((2, 0))])
+                .collect();
+        }
         if self.schematic_pins
             && let Some(layout) = symbol_pin_layout(&self.kind)
         {
@@ -190,7 +247,96 @@ pub fn symbol(
             Stroke::new(1.5_f32, color),
         );
     };
-    if k.contains("batería") {
+    if let Some(chip) = &c.chip {
+        let h = c.chip_height();
+        let bounds = egui::Rect::from_two_pos(at(-1.35, -h), at(1.35, h));
+        p.rect_stroke(
+            bounds,
+            2.,
+            Stroke::new(1.8_f32, color),
+            egui::StrokeKind::Inside,
+        );
+        for i in 0..chip.inputs.len() {
+            let y = (i as i32 - chip.inputs.len() as i32 / 2) as f32;
+            line((-2., y), (-1.35, y.clamp(-h, h)));
+        }
+        line((1.35, 0.), (2., 0.));
+        text(0., 0., "IC");
+    } else if let Some(g) = crate::logic::gate_name(&c.kind) {
+        let ys: &[f32] = if g == "NOT" { &[0.] } else { &[-0.55, 0.55] };
+        crate::gate_symbol::draw(p, g, |x, y| at(0.83 * x, 0.65 * y), ys, color, 1.8);
+        let left = -0.83;
+        if g == "NOT" {
+            line((-1., 0.), (left, 0.));
+        } else if c.schematic_pins {
+            for s in [-1., 1.] {
+                path(&[
+                    (-1., s),
+                    (-0.92, s),
+                    (-0.92, s * 0.3575),
+                    (left, s * 0.3575),
+                ]);
+            }
+        } else {
+            path(&[(-1., 0.), (-0.94, 0.), (-0.94, -0.3575), (left, -0.3575)]);
+            path(&[(0., 1.), (-0.92, 1.), (-0.92, 0.3575), (left, 0.3575)]);
+        }
+        line((0.83, 0.), (1., 0.));
+    } else if k.starts_with("relevador") && c.schematic_pins {
+        let ssr = k.contains("estado sólido");
+        path(&[(-1., -1.), (-0.60, -1.), (-0.60, -0.52)]);
+        path(&[(-1., 1.), (-0.60, 1.), (-0.60, 0.52)]);
+        if ssr {
+            path(&[
+                (-0.82, -0.52),
+                (-0.38, -0.52),
+                (-0.38, 0.52),
+                (-0.82, 0.52),
+                (-0.82, -0.52),
+            ]);
+            arrow((-0.76, -0.1), (-0.52, 0.08));
+            arrow((-0.65, 0.13), (-0.41, 0.31));
+            path(&[(1., -1.), (0.56, -1.), (0.56, -0.34)]);
+            path(&[(1., 1.), (0.56, 1.), (0.56, 0.34)]);
+            path(&[
+                (0.30, -0.34),
+                (0.82, -0.34),
+                (0.82, 0.34),
+                (0.30, 0.34),
+                (0.30, -0.34),
+            ]);
+            if active {
+                line((0.56, -0.34), (0.56, 0.34));
+            }
+            return;
+        } else {
+            let coil = (0..=48)
+                .map(|i| {
+                    let angle = i as f32 * std::f32::consts::PI / 12.;
+                    at(
+                        -0.60 + 0.23 * angle.sin().abs(),
+                        -0.52 + 1.04 * i as f32 / 48.,
+                    )
+                })
+                .collect();
+            p.add(egui::Shape::line(coil, Stroke::new(1.8_f32, color)));
+        }
+        let y = if active { -0.42 } else { 0.42 };
+        path(&[(0., 1.), (0., 0.64), (0.12, 0.12)]);
+        line((0.12, 0.12), (0.66, y));
+        for s in [-1., 1.] {
+            path(&[(0.66, s * 0.42), (0.86, s * 0.42), (0.86, s), (1., s)]);
+            circle(0.66, s * 0.42, 0.055);
+        }
+        if k.contains("reed") {
+            p.rect_stroke(
+                egui::Rect::from_two_pos(at(-0.05, -0.56), at(0.80, 0.56)),
+                step * 0.12,
+                Stroke::new(1_f32, color),
+                egui::StrokeKind::Inside,
+            );
+        }
+    } else if k.contains("batería") {
         line((-1., 0.), (-0.2, 0.));
         line((-0.2, -0.53), (-0.2, 0.53));
         line((0.2, -0.26), (0.2, 0.26));

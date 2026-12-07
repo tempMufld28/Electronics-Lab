@@ -109,10 +109,10 @@ Cuando el usuario entregue el diseño o las especificaciones:
 - En **Circuitos lógicos**, la pestaña **Esquemático** tiene catálogo, lista de seleccionados y cuadrícula. Las piezas se colocan por clic o arrastre y su posición se guarda en el JSON. La pestaña **Tablas de verdad** permite generar, editar y exportar la tabla del mismo circuito. En el esquemático se nombran las entradas, se conectan los pines de cada parte a canales o a compuertas anteriores y se elige una salida. El editor genera la tabla del circuito y construye una red equivalente a partir de una tabla editable. Se admiten hasta 12 canales para enumerar la tabla.
 - El editor lógico permite seleccionar y mover grupos, cortar, copiar, pegar, rotar, deshacer, ajustar la cuadrícula, editar rutas de cables y exportar la vista en PNG. El clic derecho en una compuerta permite cambiar el número de entradas de AND, OR, NAND, NOR, XOR y XNOR. La pestaña de simulación trabaja con una copia independiente y señales binarias interactivas. La tabla muestra una columna por canal y celdas de salida editables.
 - **Crear chip del circuito** guarda la definición en el catálogo local **Mis chips**. Cada instancia aparece como una pieza compacta y conserva su función al guardar y abrir el archivo lógico JSON.
-- La simulación actual es idealizada: detecta rutas cerradas y la orientación de cada LED, incluidos varios LED en serie. El cálculo nodal de CC muestra caídas de voltaje para los componentes compatibles. La simulación transitoria está pendiente. Los símbolos mantienen una huella fija en unidades de cuadrícula y escalan junto con esta al usar el zoom.
+- La simulación actual es idealizada: detecta rutas cerradas y la orientación de cada LED, incluidos varios LED en serie. El cálculo nodal de CC muestra caídas de voltaje para los componentes compatibles. La fuente de CA se calcula en cada instante. La simulación transitoria de elementos que almacenan energía está pendiente. Los símbolos mantienen una huella fija en unidades de cuadrícula y escalan junto con esta al usar el zoom.
 - Las herramientas de edición y los controles de vista están en la barra superior; el catálogo solo muestra componentes e instrumentos. El zoom responde en ambas direcciones a la rueda sobre la cuadrícula y mantiene bajo el cursor el punto del circuito; ya no hay controles deslizantes ni botones de zoom.
 - Los terminales giran con el símbolo. Las baterías indican + y − y los BJT usan B, C y E. El giro de 90° está disponible en el menú de clic derecho y conserva las conexiones a los pines.
-- Los medidores muestran las lecturas de CC de los instrumentos conectados. El osciloscopio sigue pendiente de simulación transitoria.
+- Los medidores muestran las lecturas de CC de los instrumentos conectados. El osciloscopio muestra el voltaje instantáneo entre SIG y REF.
 
 ## Compilar y ejecutar
 
@@ -181,7 +181,7 @@ En **Editar propiedades…**, elige el color de cada LED. Al iniciar la simulaci
 
 En **Ver** puedes activar por separado el voltaje, la corriente y su dirección. La flecha sigue el sentido convencional en la rama medida y gira con la pieza. En un relevador las lecturas corresponden a A1–A2. En interruptores de varios polos corresponden al primer par de pines. En un BJT se indica la tensión colector-emisor. Las lecturas numéricas requieren una solución de corriente continua para el circuito.
 
-El contacto móvil muestra la posición del interruptor. Mantén presionado un pulsador momentáneo para accionarlo y suéltalo para devolverlo a reposo. Los relevadores del catálogo usan un modelo simplificado con una entrada equivalente de 400 Ω y conmutación ideal entre COM–NC y COM–NO. Las piezas nuevas tienen un umbral de 5 V, editable en sus propiedades. El catálogo y el lienzo comparten los símbolos por familia. Los integrados se representan mediante bloques funcionales.
+El contacto móvil muestra la posición del interruptor. Mantén presionado un pulsador momentáneo para accionarlo y suéltalo para devolverlo a reposo. Los relevadores tienen una entrada equivalente inicial de 400 Ω. El electromecánico y el reed conmutan entre COM–NC y COM–NO. Las piezas nuevas tienen un umbral de 5 V, editable en sus propiedades. El catálogo y el lienzo comparten los símbolos por familia. Los integrados se representan mediante bloques funcionales.
 
 ### Conectar y probar los medidores
 
@@ -193,7 +193,7 @@ Para comprobarlo con valores conocidos, usa una batería de 9 V y una resistenci
 
 ### Referencias visuales del catálogo
 
-La primera tanda de imágenes de `simbolos_referencia/Imagenes_esqma` se usó para dibujar las resistencias rectangulares, el cursor del potenciómetro, los cátodos de los diodos Zener y Schottky, el contacto móvil de los pulsadores, la senoide del generador de CA y los paneles de osciloscopio y generador de señales. La vista previa y la cuadrícula usan el mismo dibujo. La generación de señales de CA sigue pendiente.
+La primera tanda de imágenes de `simbolos_referencia/Imagenes_esqma` se usó para dibujar las resistencias rectangulares, el cursor del potenciómetro, los cátodos de los diodos Zener y Schottky, el contacto móvil de los pulsadores, la senoide del generador de CA y los paneles de osciloscopio y generador de señales. La vista previa y la cuadrícula usan el mismo dibujo.
 
 La referencia RGB incluye ánodo común y cátodo común. La del display muestra siete entradas individuales y un común conectado a tierra. Estas variantes quedan para la etapa de definición de pines.
 
@@ -204,3 +204,28 @@ En las piezas nuevas, cada devanado del transformador tiene sus dos terminales e
 En los BJT, la base está a la izquierda, el colector arriba y el emisor abajo. La flecha del emisor sale en el NPN y entra en el PNP. Los símbolos JFET y MOSFET distinguen el canal y el tipo de compuerta. Los archivos anteriores conservan la posición original de los terminales al abrirlos.
 
 ![Transformadores y transistores en la orientación inicial](docs/simbolos_transformadores_transistores.png)
+
+### Generador de CA y osciloscopio
+
+Abre **Circuitos de ejemplo → CA con osciloscopio** y pulsa **Iniciar simulación**. El ejemplo aplica una senoide de 5 V pico a 60 Hz a dos resistencias de 1 kΩ en serie. La ventana del osciloscopio muestra la tensión en la segunda resistencia, entre −2,5 V y +2,5 V, con un período de 16,67 ms.
+
+Con clic derecho sobre el generador, **Editar propiedades…** permite escribir la amplitud en voltios pico y la frecuencia en Hz, y elegir senoide, onda cuadrada o triangular. La señal está centrada en cero. Los proyectos guardan estos ajustes en JSON. Para proyectos anteriores se conserva el valor existente como amplitud y se usa una senoide de 60 Hz.
+
+Conecta **SIG** al punto de interés y **REF** al retorno o a tierra. Cada osciloscopio colocado aparece como una sonda seleccionable en la ventana, que puedes volver a abrir desde **Ver → Abrir osciloscopio…**. La escala vertical se ajusta a la señal y la escala horizontal inicial muestra dos períodos de la primera fuente. Si modificas el esquemático, pulsa **Actualizar simulación**. Las lecturas de voltaje y corriente del circuito son instantáneas. El cálculo admite las fuentes y cargas con modelo eléctrico implementado; las respuestas de capacitores, inductores y transformadores siguen pendientes.
+
+#### Controles del osciloscopio
+
+**En vivo** actualiza la traza con el tiempo de la simulación. **Fijar señal** conserva la última captura visible para examinarla. Al abrir el instrumento, la primera captura aparece fija.
+
+- **Tiempo/div** cambia el tiempo representado por cada división horizontal. **Posición H** desplaza la traza a izquierda o derecha.
+- **Voltios/div** ajusta la sensibilidad vertical. **Posición V** sube o baja la traza y su línea de cero.
+- Arrastra una perilla o usa la rueda sobre ella. Un doble clic devuelve esa perilla a su posición inicial. **Centrar y autoescalar** restablece los cuatro controles y ajusta la escala vertical a la señal.
+- Coloca el puntero sobre la gráfica para leer el tiempo desde el inicio de la simulación y el voltaje de la muestra más cercana. Al girar Tiempo/div o Posición H en modo fijo, se calcula todo el intervalo visible con el estado del circuito que se fijó. En vivo, Posición H permite consultar un intervalo anterior.
+
+### Relevadores, compuertas y chips compartidos
+
+El esquemático y el editor lógico usan los mismos símbolos para AND, OR, NOT, NAND, NOR, XOR y XNOR. En el esquemático cada compuerta y chip tiene alimentación interna de 0/5 V, un umbral de entrada de 2,5 V y una salida Y con resistencia de 50 Ω. Una entrada libre se mantiene a nivel bajo mediante 1 MΩ. Al conectar una carga, la tensión de salida depende de la corriente entregada.
+
+En **Circuitos lógicos**, crea el circuito, selecciona su salida y pulsa **Crear chip del circuito**. Al volver al esquemático aparece en **Componentes → MIS CHIPS → Circuitos lógicos**. También se cargan los chips guardados en sesiones anteriores. Cada pieza conserva sus canales de entrada y su tabla de verdad dentro del archivo JSON del esquemático.
+
+En el esquemático, el clic derecho permite editar la tensión de actuación y la resistencia de control del relevador. Los relevadores electromecánico y reed tienen contactos COM, NO y NC. El SSR nuevo usa una entrada polarizada y un par de terminales de carga T1/T2 que cierran al activarse. Los SSR de proyectos anteriores conservan sus cinco conexiones. Los contactos se simulan idealmente, sin retardo ni rebote. En el editor lógico el relevador combinacional toma tres entradas (CTRL, NC y NO). Su salida copia NC con CTRL a cero y NO con CTRL a uno.

@@ -1,7 +1,9 @@
 mod dc;
+mod gate_symbol;
 mod logic;
 mod model;
 mod parts;
+mod scope;
 mod simulation;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
@@ -30,6 +32,104 @@ struct ComponentDragOrigin {
     positions: HashMap<u64, Point>,
     pins: HashSet<Point>,
     wires: Vec<model::Wire>,
+    rigid: Vec<bool>,
+}
+
+impl ComponentDragOrigin {
+    fn new(
+        circuit: &Circuit,
+        selected: &HashSet<u64>,
+        anchor_position: Point,
+        pointer_offset: Vec2,
+    ) -> Self {
+        let mut pins = HashSet::new();
+        let mut fixed = HashSet::new();
+        let mut positions = HashMap::new();
+        for part in &circuit.components {
+            if selected.contains(&part.id) {
+                positions.insert(part.id, part.pos);
+                pins.extend(part.terminals());
+            } else {
+                fixed.extend(part.terminals());
+            }
+        }
+        // Wires form a net only at stored vertices, including explicit taps.
+        let paths: Vec<_> = circuit.wires.iter().map(model::Wire::path).collect();
+        let mut neighbors = HashMap::<Point, Vec<usize>>::new();
+        for (index, path) in paths.iter().enumerate() {
+            for &point in path {
+                neighbors.entry(point).or_default().push(index);
+            }
+        }
+        let mut visited = vec![false; paths.len()];
+        let mut rigid = vec![false; paths.len()];
+        for i in 0..paths.len() {
+            if visited[i] {
+                continue;
+            }
+            let mut pending = vec![i];
+            let mut net = Vec::new();
+            let (mut moving, mut stationary) = (false, false);
+            visited[i] = true;
+            while let Some(index) = pending.pop() {
+                net.push(index);
+                for point in &paths[index] {
+                    moving |= pins.contains(point);
+                    stationary |= fixed.contains(point);
+                    for &other in &neighbors[point] {
+                        if !visited[other] {
+                            visited[other] = true;
+                            pending.push(other);
+                        }
+                    }
+                }
+            }
+            if moving && !stationary {
+                for index in net {
+                    rigid[index] = true;
+                }
+            }
+        }
+        Self {
+            anchor_position,
+            pointer_offset,
+            positions,
+            pins,
+            wires: circuit.wires.clone(),
+            rigid,
+        }
+    }
+    fn apply(&self, circuit: &mut Circuit, dx: i32, dy: i32) {
+        for c in &mut circuit.components {
+            if let Some(pos) = self.positions.get(&c.id) {
+                c.pos = Point {
+                    x: pos.x + dx,
+                    y: pos.y + dy,
+                };
+            }
+        }
+        circuit.wires.clone_from(&self.wires);
+        for (wire, &rigid) in circuit.wires.iter_mut().zip(&self.rigid) {
+            if rigid {
+                wire.translate(dx, dy);
+                continue;
+            }
+            let mut changed = false;
+            for pt in std::iter::once(&mut wire.a)
+                .chain(wire.corners.iter_mut())
+                .chain(std::iter::once(&mut wire.b))
+            {
+                if self.pins.contains(pt) {
+                    pt.x += dx;
+                    pt.y += dy;
+                    changed = true;
+                }
+            }
+            if changed {
+                wire.keep_orthogonal();
+            }
+        }
+    }
 }
 
 struct WireDragOrigin {
@@ -92,13 +192,21 @@ fn read_catalog() -> Vec<CatalogItem> {
     out
 }
 
+struct PartEdit {
+    id: u64,
+    name: String,
+    value: String,
+    led_color: Option<[u8; 3]>,
+    ac: Option<(String, model::Waveform)>,
+    control_ohms: Option<String>,
+}
 struct SimulatorApp {
     main_menu: bool,
     circuit: Circuit,
     catalog: Vec<CatalogItem>,
     search: String,
     preview: Option<String>,
-    edit: Option<(u64, String, String, Option<[u8; 3]>)>,
+    edit: Option<PartEdit>,
     show_voltage: bool,
     show_current: bool,
     show_direction: bool,
@@ -132,6 +240,8 @@ struct SimulatorApp {
     status: String,
     file_path: Option<std::path::PathBuf>,
     show_scope: bool,
+    scope: scope::Scope,
+    simulation_start: std::time::Instant,
     show_meter: bool,
     logic_editor: logic::Editor,
     in_logic: bool,
@@ -139,7 +249,7 @@ struct SimulatorApp {
 
 impl Default for SimulatorApp {
     fn default() -> Self {
-        Self {
+        let mut app = Self {
             main_menu: true,
             circuit: Circuit::default(),
             catalog: read_catalog(),
@@ -179,14 +289,27 @@ impl Default for SimulatorApp {
             status: "Elige componentes y arrástralos a la cuadrícula".into(),
             file_path: None,
             show_scope: false,
+            scope: Default::default(),
+            simulation_start: std::time::Instant::now(),
             show_meter: false,
             logic_editor: Default::default(),
             in_logic: false,
-        }
+        };
+        app.sync_chip_catalog();
+        app
     }
 }
 
 impl SimulatorApp {
+    fn sync_chip_catalog(&mut self) {
+        self.catalog.retain(|c| c.section != "MIS CHIPS");
+        self.catalog
+            .extend(self.logic_editor.library().iter().map(|chip| CatalogItem {
+                section: "MIS CHIPS".into(),
+                subsection: "Circuitos lógicos".into(),
+                name: chip.catalog_name(),
+            }));
+    }
     fn new_circuit(&mut self) {
         self.edit = None;
         self.circuit = Circuit::default();
@@ -271,6 +394,13 @@ impl SimulatorApp {
                     ui.add_space(16.0);
                     ui.heading("Circuitos de ejemplo");
                     ui.horizontal(|ui| {
+                        if ui.button("CA con osciloscopio").clicked() {
+                            self.new_circuit();
+                            self.circuit = scope::divider_example();
+                            self.view_offset = Vec2::ZERO;
+                            self.zoom = 1.;
+                            ui.close();
+                        }
                         if ui.button("LED básico").clicked() {
                             self.load_example(false);
                         }
@@ -686,6 +816,7 @@ impl eframe::App for SimulatorApp {
         }
         if self.in_logic {
             if self.logic_editor.show(ctx) {
+                self.sync_chip_catalog();
                 self.in_logic = false;
                 self.main_menu = true;
             }
@@ -800,6 +931,13 @@ impl eframe::App for SimulatorApp {
                         ui.radio_value(&mut self.grid_style, 2, "Oculta");
                     });
                     ui.menu_button("Circuitos de ejemplo", |ui| {
+                        if ui.button("CA con osciloscopio").clicked() {
+                            self.new_circuit();
+                            self.circuit = scope::divider_example();
+                            self.view_offset = Vec2::ZERO;
+                            self.zoom = 1.;
+                            ui.close();
+                        }
                         if ui.button("LED básico").clicked() {
                             self.load_example(false);
                             ui.close();
@@ -810,6 +948,10 @@ impl eframe::App for SimulatorApp {
                         }
                     });
                     ui.menu_button("Ver", |ui| {
+                        if ui.button("Abrir osciloscopio…").clicked() {
+                            self.show_scope = true;
+                            ui.close();
+                        }
                         if ui.button("Abrir medidores…").clicked() {
                             self.show_meter = true;
                             ui.close();
@@ -902,6 +1044,9 @@ impl eframe::App for SimulatorApp {
                         })
                         .clicked()
                     {
+                        self.simulation_start=std::time::Instant::now();
+                        self.scope=Default::default();
+                        self.show_scope=self.circuit.components.iter().any(|c|c.kind=="Osciloscopio");
                         self.simulation_circuit = Some(self.circuit.clone());
                         self.active_tab = 1;
                         self.wire_mode = false;
@@ -1037,19 +1182,21 @@ impl eframe::App for SimulatorApp {
                     if let Some(name)=&self.preview{
                         if let Some(item)=self.catalog.iter().find(|item|&item.name==name){
                             ui.heading(name);
-                            let mut example=Circuit::default();example.add(name.clone(),Point::default());
+                            let mut example=Circuit::default();example.place_catalog(name.clone(),Point::default(),self.logic_editor.chip(name));
                             let c=&example.components[0];
-                            let (rect,_)=ui.allocate_exact_size(Vec2::new(ui.available_width(),100.),Sense::hover());
+                            let (rect,_)=ui.allocate_exact_size(Vec2::new(ui.available_width(),(c.chip_height()*68.+32.).max(100.)),Sense::hover());
                             parts::symbol(ui.painter(),c,rect.center(),34.,Color32::WHITE,false);
-                            for (pos,label) in c.terminals().iter().zip(parts::pins(name)){
+                            for (pos,label) in c.terminals().iter().zip(c.pin_labels()){
                                 let pin=rect.center()+Vec2::new(pos.x as f32,pos.y as f32)*34.;
                                 ui.painter().circle_filled(pin,3.,ORANGE);
                                 let (offset,align)=parts::pin_label(c,*pos);
                                 ui.painter().text(pin+offset,align,label,egui::FontId::proportional(12.),Color32::WHITE);
                             }
                             ui.label(match name.as_str() {
+                                "Osciloscopio"=>"Conecta SIG al nodo que quieras medir y REF al retorno. Al iniciar la simulación se abrirá la ventana de la señal.",
                                 "Voltímetro"=>"Conecta + y − en paralelo con la pieza que quieres medir.",
                                 "Amperímetro"=>"Colócalo sobre un tramo recto para insertarlo en serie, o conecta sus pines en serie con la carga.",
+                                _ if c.chip.is_some()=>"Circuito combinacional guardado. Las entradas conservan los nombres de sus canales y Y entrega el resultado.",
                                 _=>parts::description(&item.subsection),
                             });
                             if ui.button("Seleccionar para colocar").clicked(){if !self.selected.contains(name){self.selected.push(name.clone());}self.placing_kind=Some(name.clone());}
@@ -1111,13 +1258,26 @@ impl eframe::App for SimulatorApp {
         } else {
             BG
         };
-        let dc_result = showing_simulation.then(|| dc::measure(&self.circuit));
+        let time = self.simulation_start.elapsed().as_secs_f64();
+        if (showing_simulation || self.show_meter || self.show_scope)
+            && self.simulation_circuit.is_some()
+        {
+            let sim = if showing_simulation {
+                &self.circuit
+            } else {
+                self.simulation_circuit.as_ref().unwrap()
+            };
+            if sim.components.iter().any(|p| p.kind == model::AC_GENERATOR) {
+                ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            }
+        }
+        let dc_result = showing_simulation.then(|| dc::measure_at(&self.circuit, time));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(canvas_bg))
             .show(ctx, |ui| {
                 let is_simulation_view = self.active_tab == 1;
                 if is_simulation_view {
-                    ui.horizontal(|ui| {ui.heading("Simulación"); if ui.button("Medidores…").clicked() { self.show_meter = true; }});
+                    ui.horizontal(|ui| {ui.heading("Simulación"); if ui.button("Osciloscopio…").clicked(){self.show_scope=true;} if ui.button("Medidores…").clicked() { self.show_meter = true; }});
                     if let Some(Err(e))=&dc_result{ui.label(e);}
                     ui.label("Esta copia no cambia cuando editas el Esquemático.");
                 }
@@ -1142,6 +1302,13 @@ impl eframe::App for SimulatorApp {
                 }
                 let step = self.grid_step * self.zoom;
                 let origin = center + self.view_offset;
+                if !is_simulation_view && let Some(drag)=&self.component_drag_origin
+                    && let Some(pointer)=ctx.pointer_interact_pos() {
+                    let center=pointer+drag.pointer_offset;
+                    let dx=((center.x-origin.x)/step).round() as i32-drag.anchor_position.x;
+                    let dy=((center.y-origin.y)/step).round() as i32-drag.anchor_position.y;
+                    drag.apply(&mut self.circuit,dx,dy);
+                }
                 let x0 = (origin.x - rect.left()).rem_euclid(step);
                 let y0 = (origin.y - rect.top()).rem_euclid(step);
                 let grid_color = if DARK_MODE {
@@ -1354,27 +1521,11 @@ impl eframe::App for SimulatorApp {
                 let mut moved_terminals = Vec::new();
                 let mut started_wire_this_frame = false;
                 let mut wire_endpoint_clicked_for_route = false;
-                let component_positions_before: HashMap<u64, Point> = self
-                    .circuit
-                    .components
-                    .iter()
-                    .map(|component| (component.id, component.pos))
-                    .collect();
-                let component_pins_before: HashMap<u64, Vec<Point>> = self
-                    .circuit
-                    .components
-                    .iter()
-                    .map(|component| (component.id, component.terminals()))
-                    .collect();
-                let wires_before_drag = self.circuit.wires.clone();
+                let mut start_drag=None;
                 let mut component_interaction = false;
                 for c in self.circuit.components.iter_mut() {
                     let p = to_screen(c.pos);
-                    let half = if c.schematic_pins { Vec2::splat(step) } else if c.rotation % 180 == 0 {
-                        Vec2::new(step, step * 0.64)
-                    } else {
-                        Vec2::new(step * 0.64, step)
-                    };
+                    let half=c.half_size(step);
                     let shape = Rect::from_center_size(p, half * 2.0);
                     let res = ui.interact(shape, ui.id().with(c.id), Sense::click_and_drag());
                     let old_pins = c.terminals();
@@ -1394,24 +1545,7 @@ impl eframe::App for SimulatorApp {
                             }
                             self.selected_wire = None;
                             self.wire_drag_origin = None;
-                            let positions: HashMap<u64, Point> = component_positions_before
-                                .iter()
-                                .filter(|(id, _)| self.selected_components.contains(id))
-                                .map(|(id, pos)| (*id, *pos))
-                                .collect();
-                            let pins: HashSet<Point> = self
-                                .selected_components
-                                .iter()
-                                .filter_map(|id| component_pins_before.get(id))
-                                .flatten().copied()
-                                .collect();
-                            self.component_drag_origin = Some(ComponentDragOrigin {
-                                anchor_position: c.pos,
-                                pointer_offset: p - pointer,
-                                positions,
-                                pins,
-                                wires: wires_before_drag.clone(),
-                            });
+                            start_drag=Some((c.pos,p-pointer));
                         }
                     }
                     let kind = c.kind.to_lowercase();
@@ -1426,7 +1560,9 @@ impl eframe::App for SimulatorApp {
                     } else {
                         c.enabled
                     };
-                    parts::symbol(&painter,c,p,step,Color32::LIGHT_GRAY,active);
+                    let digital=c.chip.is_some() || logic::gate_name(&c.kind).is_some();
+                    let high=digital && readings.and_then(|r|r.volts.get(&c.id)).is_some_and(|v|*v>=2.5);
+                    parts::symbol(&painter,c,p,step,if high{GREEN}else{Color32::LIGHT_GRAY},active);
                     if self.show_direction && let Some(i) = current.filter(|i|i.abs()>1e-9) {
                         let (a,b)=c.pins();
                         let axis=(to_screen(b)-to_screen(a)).normalized();
@@ -1455,7 +1591,7 @@ impl eframe::App for SimulatorApp {
                         };
                         painter.circle_filled(pin_pos, 5.0, pin_color);
                         let (offset,align)=parts::pin_label(c,pin);
-                        painter.text(pin_pos+offset,align,parts::pins(&c.kind)[pin_index],egui::FontId::proportional(11.),Color32::WHITE);
+                        painter.text(pin_pos+offset,align,c.pin_labels()[pin_index],egui::FontId::proportional(11.),Color32::WHITE);
                         terminal_positions.push((pin, pin_pos));
                         let hit = Rect::from_center_size(pin_pos, Vec2::splat(24.0));
                         let cable_endpoint_owns_pin = endpoint_handles
@@ -1517,29 +1653,6 @@ impl eframe::App for SimulatorApp {
                         egui::FontId::proportional((12.0 * self.zoom).clamp(8.0, 18.0)),
                         Color32::WHITE,
                     );
-                    if !is_simulation_view && !self.wire_mode && self.component_drag_origin.is_some()
-                        && ctx.input(|input| {
-                            input.pointer.primary_down() || input.pointer.primary_released()
-                        })
-                    {
-                        if let (Some(pos), Some(drag)) =
-                            (ctx.pointer_interact_pos(), &self.component_drag_origin)
-                        {
-                            if let Some(original) = drag.positions.get(&c.id) {
-                                let anchor_center = pos + drag.pointer_offset;
-                                let delta_x = ((anchor_center.x - origin.x) / step).round() as i32
-                                    - drag.anchor_position.x;
-                                let delta_y = ((anchor_center.y - origin.y) / step).round() as i32
-                                    - drag.anchor_position.y;
-                                c.pos.x = original.x + delta_x;
-                                c.pos.y = original.y + delta_y;
-                            }
-                        }
-                    }
-                    if old_pins != c.terminals() {
-                        let new_pins = c.terminals();
-                        moved_terminals.push((old_pins, new_pins));
-                    }
                     if is_simulation_view && kind.contains("momentáneo") {
                         let pressed = res.is_pointer_button_down_on();
                         if c.enabled != pressed { c.enabled = pressed; ctx.request_repaint(); }
@@ -1549,7 +1662,7 @@ impl eframe::App for SimulatorApp {
                     }
                     if !is_simulation_view && self.wire_start.is_none() {
                         res.context_menu(|ui| {
-                            if ui.button("Editar propiedades…").clicked(){self.edit=Some((c.id,c.label.clone(),c.value.to_string(),is_led.then_some(c.led_color)));ui.close();}
+                            if ui.button("Editar propiedades…").clicked(){self.edit=Some(PartEdit{id:c.id,name:c.label.clone(),value:c.value.to_string(),led_color:is_led.then_some(c.led_color),control_ohms:kind.starts_with("relevador").then(||c.control_ohms.unwrap_or(400.).to_string()),ac:(c.kind==model::AC_GENERATOR).then(||{let a=c.ac.unwrap_or_default();(a.hz.to_string(),a.waveform)})});ui.close();}
                             if is_switch {
                                 ui.label("El interruptor se controla en modo Simulación");
                             }
@@ -1602,11 +1715,7 @@ impl eframe::App for SimulatorApp {
                                 .iter()
                                 .filter_map(|component| {
                                     let center = to_screen(component.pos);
-                                    let half = if component.schematic_pins { Vec2::splat(step) } else if component.rotation % 180 == 0 {
-                                        Vec2::new(step, step * 0.64)
-                                    } else {
-                                        Vec2::new(step * 0.64, step)
-                                    };
+                                    let half=component.half_size(step);
                                     Rect::from_center_size(center, half * 2.0)
                                         .intersects(selection_rect)
                                         .then_some(component.id)
@@ -1735,40 +1844,11 @@ impl eframe::App for SimulatorApp {
                         wire_interaction = true;
                     }
                 }
-                if let Some(drag) = &self.component_drag_origin {
-                    if let Some(pointer) = ctx.pointer_interact_pos() {
-                        let anchor_center = pointer + drag.pointer_offset;
-                        let delta_x = ((anchor_center.x - origin.x) / step).round() as i32
-                            - drag.anchor_position.x;
-                        let delta_y = ((anchor_center.y - origin.y) / step).round() as i32
-                            - drag.anchor_position.y;
-                        let mut wires = drag.wires.clone();
-                        for wire in &mut wires {
-                            let move_a = drag.pins.contains(&wire.a);
-                            let move_b = drag.pins.contains(&wire.b);
-                            if move_a && move_b && !wire.corners.iter().any(|p|junctions.contains(p) && !drag.pins.contains(p)) {
-                                wire.translate(delta_x, delta_y);
-                                continue;
-                            }
-                            for corner in &mut wire.corners {
-                                if drag.pins.contains(corner) {
-                                    corner.x += delta_x;
-                                    corner.y += delta_y;
-                                }
-                            }
-                            if move_a {
-                                wire.a.x += delta_x;
-                                wire.a.y += delta_y;
-                            }
-                            if move_b {
-                                wire.b.x += delta_x;
-                                wire.b.y += delta_y;
-                            }
-                            wire.keep_orthogonal();
-                        }
-                        self.circuit.wires = wires;
-                    }
-                } else {
+                if let Some((pos,offset))=start_drag {
+                    self.component_drag_origin=Some(ComponentDragOrigin::new(&self.circuit,&self.selected_components,pos,offset));
+                    self.wire_endpoint_drag_origin=None;
+                }
+                if self.component_drag_origin.is_none() {
                     for (old_pins, new_pins) in moved_terminals {
                         for wire in &mut self.circuit.wires {
                             for end in [&mut wire.a,&mut wire.b]{if let Some(i)=old_pins.iter().position(|p|p==end){*end=new_pins[i];}}
@@ -1908,7 +1988,7 @@ impl eframe::App for SimulatorApp {
                         x: ((p.x - origin.x) / step).round() as i32,
                         y: ((p.y - origin.y) / step).round() as i32,
                     };
-                    self.circuit.place((*kind).clone(), pos);
+                    self.circuit.place_catalog((*kind).clone(),pos,self.logic_editor.chip(&kind));
                     self.status = format!("{} colocado", kind);
                     self.dragging = None;
                     self.placing_kind = None;
@@ -1924,7 +2004,7 @@ impl eframe::App for SimulatorApp {
                             x: ((p.x - origin.x) / step).round() as i32,
                             y: ((p.y - origin.y) / step).round() as i32,
                         };
-                        self.circuit.place(kind.clone(), pos);
+                        self.circuit.place_catalog(kind.clone(),pos,self.logic_editor.chip(&kind));
                         self.status = format!("{kind} colocado");
                         self.dragging = None;
                         self.placing_kind = None;
@@ -1985,7 +2065,15 @@ impl eframe::App for SimulatorApp {
             std::mem::swap(&mut self.circuit, self.simulation_circuit.as_mut().unwrap());
         }
 
-        if let Some((id, name, value, led_color)) = &mut self.edit {
+        if let Some(PartEdit {
+            id,
+            name,
+            value,
+            led_color,
+            control_ohms,
+            ac,
+        }) = &mut self.edit
+        {
             let mut close = false;
             egui::Window::new("Propiedades de la pieza")
                 .collapsible(false)
@@ -2003,7 +2091,7 @@ impl eframe::App for SimulatorApp {
                         .components
                         .iter()
                         .any(|c| c.id == *id && c.kind.starts_with("Relevador"));
-                    ui.label(if relay {
+                    ui.label(if ac.is_some() {"Amplitud (V pico)"} else if relay {
                         "Tensión de actuación (V)"
                     } else {
                         "Valor"
@@ -2015,9 +2103,24 @@ impl eframe::App for SimulatorApp {
                         .parse::<f64>()
                         .ok()
                         .filter(|v| v.is_finite());
-                    let valid = parsed.is_some() && !name.trim().is_empty();
+                    let mut settings=None;
+                    if let Some((hz,wave))=ac {
+                        ui.label("Frecuencia (Hz)");
+                        ui.text_edit_singleline(hz);
+                        ui.horizontal(|ui|{
+                            for (variant,label) in [(model::Waveform::Senoidal,"Senoidal"),(model::Waveform::Cuadrada,"Cuadrada"),(model::Waveform::Triangular,"Triangular")] {ui.selectable_value(wave,variant,label);}
+                        });
+                        if let Ok(hz)=hz.trim().replace(',',".").parse::<f64>() && hz.is_finite() && hz>0. {
+                            settings=Some(model::AcSettings{hz,waveform:*wave});
+                        }
+                    }
+                    let resistance=control_ohms.as_mut().and_then(|s|{
+                        ui.label("Resistencia de control (Ω)");ui.text_edit_singleline(s);
+                        s.trim().replace(',',".").parse::<f64>().ok().filter(|r|r.is_finite() && *r>0.)
+                    });
+                    let valid = (!relay || (resistance.is_some() && parsed.is_some_and(|v|v>0.))) && parsed.is_some() && !name.trim().is_empty() && (ac.is_none() || (settings.is_some() && parsed.is_some_and(|v|v>=0.)));
                     if !valid {
-                        ui.label("Escribe un nombre y un número finito.");
+                        ui.label(if ac.is_some() {"Escribe un nombre, una amplitud de al menos 0 V y una frecuencia positiva."}else{"Escribe un nombre y un número finito."});
                     }
                     if ui
                         .add_enabled(valid, egui::Button::new("Aplicar"))
@@ -2029,6 +2132,7 @@ impl eframe::App for SimulatorApp {
                         if let Some(c) = self.circuit.components.iter_mut().find(|c| c.id == *id) {
                             c.label = name.trim().into();
                             c.value = parsed.unwrap();
+                            c.ac=settings; c.control_ohms=resistance;
                             if let Some(color) = led_color {
                                 c.led_color = *color;
                             }
@@ -2044,24 +2148,12 @@ impl eframe::App for SimulatorApp {
             }
         }
         if self.show_scope {
-            egui::Window::new("Osciloscopio")
-                .open(&mut self.show_scope)
-                .default_size([520.0, 300.0])
-                .show(ctx, |ui| {
-                    ui.label("Vista de señal");
-                    let r = ui.available_rect_before_wrap();
-                    let p = ui.painter();
-                    for i in 0..10 {
-                        let x = r.left() + i as f32 * r.width() / 9.0;
-                        p.line_segment(
-                            [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
-                            Stroke::new(0.5_f32, Color32::LIGHT_GRAY),
-                        );
-                    }
-                    ui.label(
-                        "Conecta el osciloscopio a un punto del circuito para mostrar la señal.",
-                    );
-                });
+            self.scope.show(
+                ctx,
+                self.simulation_circuit.as_ref(),
+                time,
+                &mut self.show_scope,
+            );
         }
         if self.show_meter {
             egui::Window::new("Medidores")
@@ -2069,7 +2161,7 @@ impl eframe::App for SimulatorApp {
                 .default_size([280.0, 160.0])
                 .show(ctx, |ui| {
                     if let Some(sim) = &self.simulation_circuit {
-                        match dc::measure(sim) {
+                        match dc::measure_at(sim, time) {
                             Ok(readings) => {
                                 for (kind, unit, values) in [
                                     ("Voltímetro", "V", &readings.volts),
@@ -2173,5 +2265,36 @@ mod wiring_tests {
                 .iter()
                 .all(|w| !w.path().contains(&p(0, 0)))
         );
+    }
+    #[test]
+    fn dragging_the_divider_moves_taps_and_preserves_probe_voltage() {
+        let original = scope::divider_example();
+        for selected in [HashSet::from([1, 2, 3, 4]), HashSet::from([4])] {
+            let mut circuit = original.clone();
+            let drag = ComponentDragOrigin::new(&circuit, &selected, Point::default(), Vec2::ZERO);
+            for (dx, dy) in [(3, 2), (-8, -4), (0, 0)] {
+                drag.apply(&mut circuit, dx, dy);
+                for (before, after) in original.components.iter().zip(&circuit.components) {
+                    let expected = if selected.contains(&before.id) {
+                        Point {
+                            x: before.pos.x + dx,
+                            y: before.pos.y + dy,
+                        }
+                    } else {
+                        before.pos
+                    };
+                    assert_eq!(after.pos, expected);
+                }
+                if selected.len() == 4 {
+                    for (before, after) in original.wires.iter().zip(&circuit.wires) {
+                        let mut expected = before.clone();
+                        expected.translate(dx, dy);
+                        assert_eq!(*after, expected);
+                    }
+                }
+                let readings = dc::measure_at(&circuit, 1. / 240.).unwrap();
+                assert!((readings.volts[&4] - 2.5).abs() < 1e-8);
+            }
+        }
     }
 }
