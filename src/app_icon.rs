@@ -363,7 +363,9 @@ mod tests {
         out.extend_from_slice(&ihdr);
         out.extend_from_slice(&crc32_ieee(&ihdr).to_be_bytes());
         // Minimal IDAT chunk (so PNG header parser stops cleanly at IDAT)
-        let idat_payload = [0x78u8, 0x01, 0x01, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x01];
+        let idat_payload = [
+            0x78u8, 0x01, 0x01, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x01,
+        ];
         out.extend_from_slice(&(idat_payload.len() as u32).to_be_bytes());
         let mut idat = Vec::with_capacity(4 + idat_payload.len());
         idat.extend_from_slice(b"IDAT");
@@ -399,7 +401,10 @@ mod tests {
         let bomb = crafted_png_header(65_535, 65_535);
         assert!(bomb.len() < 100);
         let err = decode_icon_bytes(&bomb).unwrap_err();
-        assert!(err.contains("outside allowed bounds"), "unexpected err: {err}");
+        assert!(
+            err.contains("outside allowed bounds"),
+            "unexpected err: {err}"
+        );
 
         // Zero-dimension PNG is also rejected
         let zero = crafted_png_header(0, 32);

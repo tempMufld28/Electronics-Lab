@@ -806,12 +806,11 @@ impl SimulatorApp {
             };
             return false;
         }
-        let result = storage::read_bounded_string(path, storage::MAX_CIRCUIT_FILE_BYTES).and_then(
-            |s| {
+        let result =
+            storage::read_bounded_string(path, storage::MAX_CIRCUIT_FILE_BYTES).and_then(|s| {
                 serde_json::from_str::<Circuit>(&s)
                     .map_err(|_| self.lang.tr(Text::StatusOpenFailed).to_string())
-            },
-        );
+            });
         match result {
             Ok(mut c) => {
                 let endpoints: Vec<_> = c.wires.iter().map(|w| [w.a, w.b]).collect();
@@ -2528,8 +2527,9 @@ impl SimulatorApp {
                         .desired_width(ui.available_width()),
                 );
                 ui.add_space(6.0);
+                type CatalogGroup = (String, Vec<(String, Vec<String>)>);
                 let query = self.search.to_lowercase();
-                let mut groups: Vec<(String, Vec<(String, Vec<String>)>)> = Vec::new();
+                let mut groups: Vec<CatalogGroup> = Vec::new();
                 for item in &self.catalog {
                     let sec_tr = translate_catalog_section(lang, &item.section);
                     let sub_tr = translate_catalog_section(lang, &item.subsection);
@@ -2810,12 +2810,12 @@ impl SimulatorApp {
         let canvas_bg = palette.canvas_bg;
         let time = self.simulation_start.elapsed().as_secs_f64();
         if (showing_simulation || self.show_meter || self.show_scope)
-            && self.simulation_circuit.is_some()
+            && let Some(sim_circuit) = self.simulation_circuit.as_ref()
         {
             let sim = if showing_simulation {
                 &self.circuit
             } else {
-                self.simulation_circuit.as_ref().unwrap()
+                sim_circuit
             };
             if sim.components.iter().any(|p| p.kind == model::AC_GENERATOR) {
                 ctx.request_repaint_after(Duration::from_millis(33));
@@ -3158,10 +3158,8 @@ impl SimulatorApp {
                     let current = readings.and_then(|r| r.amps.get(&c.id)).copied();
                     let active = if is_led {
                         is_simulation_view
-                            && current.map_or_else(
-                                || led_states.get(&c.id) == Some(&true),
-                                |i| i > 1e-7,
-                            )
+                            && current
+                                .map_or_else(|| led_states.get(&c.id) == Some(&true), |i| i > 1e-7)
                     } else if kind.starts_with("relevador") {
                         readings.is_some_and(|r| r.relays.contains(&c.id))
                     } else {
@@ -3495,9 +3493,7 @@ impl SimulatorApp {
                     let point = if drag.anchored_to_component {
                         terminal_positions
                             .iter()
-                            .min_by(|a, b| {
-                                a.1.distance(pointer).total_cmp(&b.1.distance(pointer))
-                            })
+                            .min_by(|a, b| a.1.distance(pointer).total_cmp(&b.1.distance(pointer)))
                             .filter(|(_, pin_pos)| {
                                 pin_pos.distance(pointer) <= (step * 0.45).max(14.0)
                             })
@@ -3640,9 +3636,7 @@ impl SimulatorApp {
                             self.wire_points.clear();
                             self.status = lang.tr(Text::WireHelp).into();
                         }
-                    } else if grid_click
-                        && let Some(pos) = pointer_pos
-                    {
+                    } else if grid_click && let Some(pos) = pointer_pos {
                         let point = point_at(pos);
                         if let Some(start) = self.wire_start {
                             let last = self.wire_points.last().copied().unwrap_or(start);
@@ -4514,8 +4508,10 @@ mod wiring_tests {
     #[test]
     fn main_menu_and_integrated_title_bar_render_cleanly_in_dark_and_light() {
         for theme in [ThemeId::DarkModern, ThemeId::LightModern] {
-            let mut app = SimulatorApp::default();
-            app.theme = theme;
+            let mut app = SimulatorApp {
+                theme,
+                ..Default::default()
+            };
             let palette = theme.palette();
 
             let ctx = egui::Context::default();
@@ -4548,13 +4544,13 @@ mod wiring_tests {
             // 2. Main menu with populated recent circuits
             app.settings.recent_circuits.push(settings::RecentCircuit {
                 name: "RC Filter".into(),
-                path: PathBuf::from("/tmp/rc_filter.json"),
+                path: std::env::temp_dir().join("rc_filter.json"),
                 kind: CircuitKind::Schematic,
                 last_opened: "2026-04-12 10:00".into(),
             });
             app.settings.recent_circuits.push(settings::RecentCircuit {
                 name: "Half Adder".into(),
-                path: PathBuf::from("/tmp/half_adder.json"),
+                path: std::env::temp_dir().join("half_adder.json"),
                 kind: CircuitKind::Logic,
                 last_opened: "2026-04-12 09:30".into(),
             });
@@ -4616,7 +4612,8 @@ mod wiring_tests {
     #[test]
     fn open_missing_recent_circuit_prunes_entry_gracefully() {
         let mut app = SimulatorApp::default();
-        let missing = PathBuf::from("/tmp/definitely_missing_electronics_lab_test_circuit.json");
+        let missing =
+            std::env::temp_dir().join("definitely_missing_electronics_lab_test_circuit.json");
         app.settings.recent_circuits.push(settings::RecentCircuit {
             name: "missing".into(),
             path: missing.clone(),

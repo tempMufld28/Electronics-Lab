@@ -17,8 +17,8 @@ fn solve(mut a: Vec<Vec<f64>>) -> Option<Vec<f64>> {
         }
         a.swap(k, pivot);
         let d = a[k][k];
-        for j in k..=n {
-            a[k][j] /= d
+        for val in &mut a[k][k..=n] {
+            *val /= d;
         }
         for i in 0..n {
             if i == k {

@@ -303,9 +303,9 @@ impl Circuit {
             5.
         } else if kind.to_lowercase().contains("batería") {
             9.0
-        } else if kind.starts_with("Relevador") {
-            5.0
-        } else if kind.starts_with("Terminal") && !kind.contains("tierra") {
+        } else if kind.starts_with("Relevador")
+            || (kind.starts_with("Terminal") && !kind.contains("tierra"))
+        {
             5.0
         } else if is_resistor(&kind) {
             1000.0

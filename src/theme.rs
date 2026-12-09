@@ -715,7 +715,11 @@ impl ThemePalette {
             Visuals::light()
         };
 
-        let hovered_bg = blend(self.surface_elevated, self.accent, if self.is_dark { 0.22 } else { 0.14 });
+        let hovered_bg = blend(
+            self.surface_elevated,
+            self.accent,
+            if self.is_dark { 0.22 } else { 0.14 },
+        );
         let on_accent = Self::contrasting_text(self.accent);
         let corner = CornerRadius::same(4);
 

@@ -31,11 +31,7 @@ fn non_empty_env_path(key: &str) -> Option<PathBuf> {
         return None;
     }
     let path = PathBuf::from(val);
-    if !path.is_absolute()
-        || path
-            .components()
-            .any(|c| matches!(c, Component::ParentDir))
-    {
+    if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
         return None;
     }
     Some(path)
@@ -49,13 +45,12 @@ pub fn app_config_dir() -> Result<PathBuf, String> {
             return Ok(appdata.join(APP_DIR_PROPER));
         }
         if let Some(profile) = non_empty_env_path("USERPROFILE") {
-            return Ok(profile
-                .join("AppData")
-                .join("Roaming")
-                .join(APP_DIR_PROPER));
+            return Ok(profile.join("AppData").join("Roaming").join(APP_DIR_PROPER));
         }
-        Err("Unable to determine Windows configuration directory (APPDATA/USERPROFILE unset)."
-            .to_string())
+        Err(
+            "Unable to determine Windows configuration directory (APPDATA/USERPROFILE unset)."
+                .to_string(),
+        )
     }
 
     #[cfg(target_os = "macos")]
@@ -180,11 +175,7 @@ pub fn sanitize_chip_name(name: &str) -> Result<String, String> {
             "Chip name cannot exceed {MAX_CHIP_NAME_LEN} characters."
         ));
     }
-    if trimmed == "."
-        || trimmed == ".."
-        || trimmed.starts_with('.')
-        || trimmed.ends_with('.')
-    {
+    if trimmed == "." || trimmed == ".." || trimmed.starts_with('.') || trimmed.ends_with('.') {
         return Err("Invalid chip name.".to_string());
     }
     if !trimmed
@@ -268,8 +259,8 @@ fn describe_io_error(action: &str, err: &std::io::Error) -> String {
 /// Inspects file metadata before and after opening to avoid blocking on FIFOs,
 /// sockets, or device nodes and to defend against TOCTOU swaps.
 pub fn read_bounded_bytes(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
-    let pre_meta = fs::metadata(path)
-        .map_err(|e| describe_io_error("Failed to inspect file", &e))?;
+    let pre_meta =
+        fs::metadata(path).map_err(|e| describe_io_error("Failed to inspect file", &e))?;
     if !pre_meta.is_file() {
         return Err("Target path is not a regular file.".to_string());
     }
@@ -316,11 +307,7 @@ pub fn read_bounded_string(path: &Path, max_bytes: u64) -> Result<String, String
 /// Atomically writes `data` to `path` via a unique sibling temporary file and rename.
 /// On Unix, when `restrictive_perms` is true, newly created parent directories use `0700`
 /// and the written file uses `0600`.
-pub fn atomic_write_bytes(
-    path: &Path,
-    data: &[u8],
-    restrictive_perms: bool,
-) -> Result<(), String> {
+pub fn atomic_write_bytes(path: &Path, data: &[u8], restrictive_perms: bool) -> Result<(), String> {
     let file_name = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -472,7 +459,10 @@ mod tests {
 
     #[test]
     fn sanitize_chip_name_accepts_valid_and_trims() {
-        assert_eq!(sanitize_chip_name("  ALU_4bit-v2  ").unwrap(), "ALU_4bit-v2");
+        assert_eq!(
+            sanitize_chip_name("  ALU_4bit-v2  ").unwrap(),
+            "ALU_4bit-v2"
+        );
         assert_eq!(sanitize_chip_name("Sumador 1").unwrap(), "Sumador 1");
     }
 

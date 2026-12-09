@@ -192,9 +192,7 @@ impl AppSettings {
 
         self.dismissed_update_sha = self.dismissed_update_sha.and_then(|sha| {
             let trimmed = sha.trim();
-            if trimmed.len() == FULL_SHA_HEX_LEN
-                && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
-            {
+            if trimmed.len() == FULL_SHA_HEX_LEN && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
                 Some(trimmed.to_ascii_lowercase())
             } else {
                 None
@@ -582,6 +580,23 @@ mod tests {
         (dir, file)
     }
 
+    /// Platform-native absolute base directory guaranteed not to exist on disk
+    /// and free of `.`/`..` components for deterministic cross-platform path tests.
+    fn virtual_abs_root() -> PathBuf {
+        let mut clean = PathBuf::new();
+        for comp in std::env::temp_dir().components() {
+            match comp {
+                Component::CurDir | Component::ParentDir => {}
+                other => clean.push(other.as_os_str()),
+            }
+        }
+        clean.push(format!(
+            "electronics_lab_virtual_root_{}",
+            std::process::id()
+        ));
+        clean
+    }
+
     #[test]
     fn defaults_match_specification() {
         let s = AppSettings::default();
@@ -599,27 +614,35 @@ mod tests {
     #[test]
     fn save_and_load_round_trip() {
         let (dir, path) = temp_settings_path("roundtrip");
+        let root = virtual_abs_root();
+        let circuits_unnorm = root.join(".").join("circuits");
+        let circuits_clean = root.join("circuits");
+        let icon_path = root.join("logo.png");
+        let half_adder_unnorm = circuits_unnorm.join("half_adder.json");
+        let half_adder_clean = circuits_clean.join("half_adder.json");
+        let rc_filter_clean = circuits_clean.join("rc_filter.json");
+
         let full_sha_upper = "ABCDEF0123456789ABCDEF0123456789ABCDEF01";
         let full_sha_lower = "abcdef0123456789abcdef0123456789abcdef01";
         let original = AppSettings {
             language: "EN".to_string(),
             theme_id: "light-modern".to_string(),
             setup_completed: true,
-            working_dir: Some(PathBuf::from("/tmp/./circuits")),
+            working_dir: Some(circuits_unnorm),
             grid_style: 2,
             check_updates_on_startup: false,
             dismissed_update_sha: Some(full_sha_upper.to_string()),
-            custom_icon_path: Some(PathBuf::from("/tmp/logo.png")),
+            custom_icon_path: Some(icon_path.clone()),
             recent_circuits: vec![
                 RecentCircuit {
                     name: "Half Adder".to_string(),
-                    path: PathBuf::from("/tmp/./circuits/half_adder.json"),
+                    path: half_adder_unnorm,
                     kind: CircuitKind::Logic,
                     last_opened: "2026-04-01 12:30".to_string(),
                 },
                 RecentCircuit {
                     name: "RC Filter".to_string(),
-                    path: PathBuf::from("/tmp/circuits/rc_filter.json"),
+                    path: rc_filter_clean,
                     kind: CircuitKind::Schematic,
                     last_opened: "2026-04-01 11:00".to_string(),
                 },
@@ -640,17 +663,17 @@ mod tests {
         assert_eq!(loaded.language, "en");
         assert_eq!(loaded.theme_id, "light-modern");
         assert!(loaded.setup_completed);
-        assert_eq!(loaded.working_dir, Some(PathBuf::from("/tmp/circuits")));
+        assert_eq!(loaded.working_dir, Some(circuits_clean));
         assert_eq!(loaded.grid_style, 2);
         assert!(!loaded.check_updates_on_startup);
-        assert_eq!(loaded.dismissed_update_sha, Some(full_sha_lower.to_string()));
-        assert_eq!(loaded.custom_icon_path, Some(PathBuf::from("/tmp/logo.png")));
+        assert_eq!(
+            loaded.dismissed_update_sha,
+            Some(full_sha_lower.to_string())
+        );
+        assert_eq!(loaded.custom_icon_path, Some(icon_path));
         assert_eq!(loaded.recent_circuits.len(), 2);
         assert_eq!(loaded.recent_circuits[0].name, "Half Adder");
-        assert_eq!(
-            loaded.recent_circuits[0].path,
-            PathBuf::from("/tmp/circuits/half_adder.json")
-        );
+        assert_eq!(loaded.recent_circuits[0].path, half_adder_clean);
         assert_eq!(loaded.recent_circuits[0].kind, CircuitKind::Logic);
         assert_eq!(loaded.recent_circuits[0].last_opened, "2026-04-01 12:30");
         assert_eq!(loaded.recent_circuits[1].kind, CircuitKind::Schematic);
@@ -733,19 +756,21 @@ mod tests {
         }
 
         // Path sanitization rejects relative paths, traversal, NUL/control/bidi chars, and huge lengths
+        let root = virtual_abs_root();
+        let root_s = root.to_string_lossy();
         for bad_path in [
-            "",
-            "   ",
-            "relative/path",
-            "/tmp/../etc/shadow",
-            "/tmp/has\0null.png",
-            "/tmp/has\nnewline.png",
-            "/tmp/spoof\u{202E}gnp.exe",
-            &format!("/{}", "a".repeat(MAX_SETTINGS_PATH_BYTES + 1)),
+            String::new(),
+            "   ".to_string(),
+            "relative/path".to_string(),
+            format!("{root_s}/../etc/shadow"),
+            format!("{root_s}/has\0null.png"),
+            format!("{root_s}/has\nnewline.png"),
+            format!("{root_s}/spoof\u{202E}gnp.exe"),
+            format!("{root_s}/{}", "a".repeat(MAX_SETTINGS_PATH_BYTES + 1)),
         ] {
             let s = AppSettings {
-                working_dir: Some(PathBuf::from(bad_path)),
-                custom_icon_path: Some(PathBuf::from(bad_path)),
+                working_dir: Some(PathBuf::from(&bad_path)),
+                custom_icon_path: Some(PathBuf::from(&bad_path)),
                 ..Default::default()
             }
             .normalized();
@@ -794,15 +819,19 @@ mod tests {
         assert_eq!(settings.recent_circuits.len(), 1);
         assert_eq!(settings.recent_circuits[0].name, "alu_4bit");
 
+        let vroot = virtual_abs_root();
         // Invalid paths are rejected silently
         settings.record_recent_circuit(Path::new("relative/circuit.json"), CircuitKind::Schematic);
-        settings.record_recent_circuit(Path::new("/tmp/../etc/passwd"), CircuitKind::Schematic);
-        settings.record_recent_circuit(Path::new("/tmp/bad\0circuit.json"), CircuitKind::Schematic);
+        settings.record_recent_circuit(
+            &vroot.join("..").join("etc").join("passwd"),
+            CircuitKind::Schematic,
+        );
+        settings.record_recent_circuit(&vroot.join("bad\0circuit.json"), CircuitKind::Schematic);
         assert_eq!(settings.recent_circuits.len(), 1);
 
         // Enforce MAX_RECENT_CIRCUITS cap
         for i in 0..(MAX_RECENT_CIRCUITS + 15) {
-            let p = PathBuf::from(format!("/tmp/electronics_lab_cap_circuit_{i}.json"));
+            let p = vroot.join(format!("electronics_lab_cap_circuit_{i}.json"));
             settings.record_recent_circuit(&p, CircuitKind::Schematic);
         }
         assert_eq!(settings.recent_circuits.len(), MAX_RECENT_CIRCUITS);
@@ -816,6 +845,7 @@ mod tests {
 
     #[test]
     fn normalization_sanitizes_deduplicates_and_truncates_recent_circuits() {
+        let root = virtual_abs_root();
         let long_name = "X".repeat(MAX_CIRCUIT_NAME_CHARS + 50);
         let long_date = "2026-01-01 00:00".to_string() + &"Z".repeat(50);
 
@@ -823,7 +853,7 @@ mod tests {
             // Invalid traversal path -> dropped
             RecentCircuit {
                 name: "evil".to_string(),
-                path: PathBuf::from("/tmp/../etc/passwd"),
+                path: root.join("..").join("etc").join("passwd"),
                 kind: CircuitKind::Schematic,
                 last_opened: "2026-01-01 00:00".to_string(),
             },
@@ -837,21 +867,21 @@ mod tests {
             // Valid path with control/bidi chars in name and last_opened -> sanitized
             RecentCircuit {
                 name: format!("  \u{202E}my\0circuit\n{}  ", long_name),
-                path: PathBuf::from("/tmp/./first.json"),
+                path: root.join(".").join("first.json"),
                 kind: CircuitKind::Logic,
                 last_opened: format!("\u{2066}\t{}\n", long_date),
             },
-            // Duplicate of /tmp/first.json -> dropped (keeps first occurrence)
+            // Duplicate of first.json -> dropped (keeps first occurrence)
             RecentCircuit {
                 name: "duplicate".to_string(),
-                path: PathBuf::from("/tmp/first.json"),
+                path: root.join("first.json"),
                 kind: CircuitKind::Schematic,
                 last_opened: "2025-01-01 00:00".to_string(),
             },
             // Empty/control-only name -> derived from path stem
             RecentCircuit {
                 name: "\u{202E}\x07\n".to_string(),
-                path: PathBuf::from("/tmp/auto_named.json"),
+                path: root.join("auto_named.json"),
                 kind: CircuitKind::Schematic,
                 last_opened: "2026-02-02 08:15".to_string(),
             },
@@ -861,7 +891,7 @@ mod tests {
         for i in 0..MAX_RECENT_CIRCUITS {
             list.push(RecentCircuit {
                 name: format!("circuit_{i}"),
-                path: PathBuf::from(format!("/tmp/extra_{i}.json")),
+                path: root.join(format!("extra_{i}.json")),
                 kind: CircuitKind::Schematic,
                 last_opened: "2026-03-01 10:00".to_string(),
             });
@@ -876,7 +906,7 @@ mod tests {
         assert_eq!(normalized.recent_circuits.len(), MAX_RECENT_CIRCUITS);
 
         let first = &normalized.recent_circuits[0];
-        assert_eq!(first.path, PathBuf::from("/tmp/first.json"));
+        assert_eq!(first.path, root.join("first.json"));
         assert_eq!(first.kind, CircuitKind::Logic);
         assert_eq!(first.name.chars().count(), MAX_CIRCUIT_NAME_CHARS);
         assert!(first.name.starts_with("mycircuit"));
@@ -886,33 +916,35 @@ mod tests {
         assert!(!first.last_opened.chars().any(is_unsafe_display_char));
 
         let second = &normalized.recent_circuits[1];
-        assert_eq!(second.path, PathBuf::from("/tmp/auto_named.json"));
+        assert_eq!(second.path, root.join("auto_named.json"));
         assert_eq!(second.name, "auto_named");
     }
 
     #[test]
     fn recent_circuits_json_round_trip_and_defaults() {
-        let json = r#"{
+        let root = virtual_abs_root();
+        let json = serde_json::json!({
             "recent_circuits": [
                 {
                     "name": "Blink LED",
-                    "path": "/tmp/blink.json",
+                    "path": root.join("blink.json"),
                     "kind": "schematic",
                     "last_opened": "2026-05-10 14:22"
                 },
                 {
-                    "path": "/tmp/counter_4bit.json",
+                    "path": root.join("counter_4bit.json"),
                     "kind": "logic"
                 },
                 {
                     "name": "Default Kind",
-                    "path": "/tmp/default_kind.json",
+                    "path": root.join("default_kind.json"),
                     "last_opened": "2026-05-10 15:00"
                 }
             ]
-        }"#;
+        })
+        .to_string();
 
-        let parsed: AppSettings = serde_json::from_str::<AppSettings>(json)
+        let parsed: AppSettings = serde_json::from_str::<AppSettings>(&json)
             .unwrap()
             .normalized();
         assert_eq!(parsed.recent_circuits.len(), 3);
@@ -959,27 +991,30 @@ mod tests {
 
     #[test]
     fn recent_circuits_rejects_non_json_reserved_unc_backslash_and_bidi() {
+        let root = virtual_abs_root();
+        let root_s = root.to_string_lossy();
         let bad_paths = [
-            "/",
-            "/etc/passwd",
-            "/tmp/evil.sh",
-            "/tmp/not_a_circuit.txt",
-            "/tmp/logo.png",
-            "/tmp/.json",
-            "/tmp/CON.json",
-            "/tmp/nul.json",
-            "/tmp/COM1.json",
-            "/tmp/LPT9.json",
-            "/tmp/trailing_dot.json.",
-            "/tmp/trailing_space.json ",
-            "/tmp/..\\etc\\evil.json",
-            "//attacker.example/share/evil.json",
-            r"\\attacker.example\share\evil.json",
-            r"\\.\COM1\evil.json",
-            r"\\?\UNC\attacker\share\evil.json",
-            "/tmp/line\u{2028}sep.json",
-            "/tmp/para\u{2029}sep.json",
-            "/tmp/zwsp\u{200B}spoof.json",
+            "/".to_string(),
+            r"C:\".to_string(),
+            "/etc/passwd".to_string(),
+            format!("{root_s}/evil.sh"),
+            format!("{root_s}/not_a_circuit.txt"),
+            format!("{root_s}/logo.png"),
+            format!("{root_s}/.json"),
+            format!("{root_s}/CON.json"),
+            format!("{root_s}/nul.json"),
+            format!("{root_s}/COM1.json"),
+            format!("{root_s}/LPT9.json"),
+            format!("{root_s}/trailing_dot.json."),
+            format!("{root_s}/trailing_space.json "),
+            format!("{root_s}/..\\etc\\evil.json"),
+            "//attacker.example/share/evil.json".to_string(),
+            r"\\attacker.example\share\evil.json".to_string(),
+            r"\\.\COM1\evil.json".to_string(),
+            r"\\?\UNC\attacker\share\evil.json".to_string(),
+            format!("{root_s}/line\u{2028}sep.json"),
+            format!("{root_s}/para\u{2029}sep.json"),
+            format!("{root_s}/zwsp\u{200B}spoof.json"),
         ];
 
         let mut settings = AppSettings::default();
@@ -1015,7 +1050,7 @@ mod tests {
         let cleaned = AppSettings {
             recent_circuits: vec![RecentCircuit {
                 name: "Safe\u{2028}Name\u{2029}\u{200B}\u{2060}\u{202E}!".to_string(),
-                path: PathBuf::from("/tmp/clean_circuit.json"),
+                path: root.join("clean_circuit.json"),
                 kind: CircuitKind::Schematic,
                 last_opened: "2026-01-01\u{2028} 10:00\u{200B}".to_string(),
             }],
@@ -1107,7 +1142,9 @@ mod tests {
 
             // FIFO named pipe with .json extension must be rejected without blocking
             let fifo_json = dir.join("trap.json");
-            if let Ok(status) = std::process::Command::new("mkfifo").arg(&fifo_json).status()
+            if let Ok(status) = std::process::Command::new("mkfifo")
+                .arg(&fifo_json)
+                .status()
                 && status.success()
             {
                 settings.record_recent_circuit(&fifo_json, CircuitKind::Schematic);
@@ -1143,11 +1180,17 @@ mod tests {
 
         // Non-existent absolute .json path is handled cleanly without leaking
         // parent directories into `name` or panicking.
-        let missing = PathBuf::from("/tmp/secret_parent_dir/nonexistent_lab_circuit.json");
+        let missing = virtual_abs_root()
+            .join("secret_parent_dir")
+            .join("nonexistent_lab_circuit.json");
         settings.record_recent_circuit(&missing, CircuitKind::Logic);
         assert_eq!(settings.recent_circuits.len(), 1);
         assert_eq!(settings.recent_circuits[0].name, "nonexistent_lab_circuit");
-        assert!(!settings.recent_circuits[0].name.contains("secret_parent_dir"));
+        assert!(
+            !settings.recent_circuits[0]
+                .name
+                .contains("secret_parent_dir")
+        );
     }
 
     #[test]
@@ -1228,10 +1271,11 @@ mod tests {
 
     #[test]
     fn oversized_recent_circuits_array_is_strictly_bounded() {
+        let root = virtual_abs_root();
         let huge_list: Vec<RecentCircuit> = (0..1000)
             .map(|i| RecentCircuit {
                 name: format!("c{i}"),
-                path: PathBuf::from(format!("/tmp/huge_recent_{i}.json")),
+                path: root.join(format!("huge_recent_{i}.json")),
                 kind: CircuitKind::Schematic,
                 last_opened: "2026-01-01 00:00".to_string(),
             })

@@ -6,7 +6,10 @@ use crate::storage::{
 };
 use crate::theme::ThemePalette;
 use crate::updater::TRACKED_BRANCH;
-use eframe::egui::{self, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect,
+    RichText, Sense, Stroke, StrokeKind, Vec2, pos2, vec2,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -1037,7 +1040,8 @@ impl Editor {
                 self.pan += (pos - base - self.pan) * (1. - scale / old);
             }
         }
-        let space_pan = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().wants_keyboard_input();
+        let space_pan =
+            ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().wants_keyboard_input();
         super::pan_canvas(ui, &background, self.hand || space_pan, &mut self.pan);
         let origin = base + self.pan;
         let step = self.spacing * scale;
@@ -1098,7 +1102,8 @@ impl Editor {
         let mut bend_edit = None;
         let mut recolor = None;
         let mut disconnect = None;
-        let default_wire_col = Color32::from_rgb(WIRE_COLORS[0][0], WIRE_COLORS[0][1], WIRE_COLORS[0][2]);
+        let default_wire_col =
+            Color32::from_rgb(WIRE_COLORS[0][0], WIRE_COLORS[0][1], WIRE_COLORS[0][2]);
         for (i, node) in self.net.nodes.iter().enumerate() {
             for (j, s) in node.pins.iter().enumerate() {
                 let mut prev = source_pos(*s);
@@ -1302,12 +1307,7 @@ impl Editor {
                 }
                 Part::Chip(_) => {
                     p.rect_filled(rect, 4., palette.chip_fill);
-                    p.rect_stroke(
-                        rect,
-                        4.,
-                        Stroke::new(2. * scale, color),
-                        StrokeKind::Inside,
-                    );
+                    p.rect_stroke(rect, 4., Stroke::new(2. * scale, color), StrokeKind::Inside);
                 }
             }
             if !self.sim_tab && self.selected.contains(&i) {
@@ -1677,8 +1677,16 @@ impl Editor {
 
                     // Mode pill tabs
                     let modes = [
-                        (!self.sim_tab && !self.table_tab, lang.tr(Text::Schematic), 0u8),
-                        (!self.sim_tab && self.table_tab, lang.tr(Text::TruthTables), 1u8),
+                        (
+                            !self.sim_tab && !self.table_tab,
+                            lang.tr(Text::Schematic),
+                            0u8,
+                        ),
+                        (
+                            !self.sim_tab && self.table_tab,
+                            lang.tr(Text::TruthTables),
+                            1u8,
+                        ),
                     ];
                     for (active, label, idx) in modes {
                         let fill = if active {
@@ -2005,9 +2013,10 @@ impl Editor {
                     egui::ScrollArea::vertical()
                         .id_salt("logic_catalog_scroll")
                         .show(ui, |ui| {
-                            egui::CollapsingHeader::new(
-                                crate::i18n::translate_catalog_section(lang, "COMPUERTAS LÓGICAS"),
-                            )
+                            egui::CollapsingHeader::new(crate::i18n::translate_catalog_section(
+                                lang,
+                                "COMPUERTAS LÓGICAS",
+                            ))
                             .default_open(true)
                             .show(ui, |ui| {
                                 for g in GATES {
@@ -2266,7 +2275,11 @@ impl Editor {
                             }
                             Part::Chip(ch) => {
                                 let box_r = Rect::from_center_size(rect.center(), vec2(84.0, 52.0));
-                                painter.rect_filled(box_r, CornerRadius::same(4), palette.chip_fill);
+                                painter.rect_filled(
+                                    box_r,
+                                    CornerRadius::same(4),
+                                    palette.chip_fill,
+                                );
                                 painter.rect_stroke(
                                     box_r,
                                     CornerRadius::same(4),
@@ -2689,8 +2702,10 @@ mod tests {
 
     #[test]
     fn network_validate_enforces_security_bounds() {
-        let mut too_many_channels = Network::default();
-        too_many_channels.channels = (0..=MAX_CHANNELS).map(|i| format!("C{i}")).collect();
+        let too_many_channels = Network {
+            channels: (0..=MAX_CHANNELS).map(|i| format!("C{i}")).collect(),
+            ..Default::default()
+        };
         assert!(too_many_channels.validate().is_err());
 
         let mut too_many_bends = Network::default();

@@ -102,7 +102,7 @@ impl Component {
         } else {
             vec2(1., 0.64)
         };
-        if self.rotation % 180 == 0 {
+        if self.rotation.is_multiple_of(180) {
             size * step
         } else {
             vec2(size.y, size.x) * step

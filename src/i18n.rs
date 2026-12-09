@@ -762,9 +762,7 @@ pub fn t(lang: Language, key: Text) -> &'static str {
         (Es, Text::ClickOrDragHint) => {
             "Haz clic en la cuadrícula o arrastra desde el catálogo para colocar."
         }
-        (En, Text::ClickOrDragHint) => {
-            "Click on the grid or drag from the catalog to place."
-        }
+        (En, Text::ClickOrDragHint) => "Click on the grid or drag from the catalog to place.",
         (Es, Text::SimNoAddParts) => {
             "No se pueden añadir componentes durante la simulación. Vuelve a Esquemático."
         }
@@ -820,9 +818,7 @@ pub fn t(lang: Language, key: Text) -> &'static str {
         (Es, Text::ValidationAc) => {
             "Introduce una amplitud y una frecuencia válidas mayores que cero."
         }
-        (En, Text::ValidationAc) => {
-            "Enter a valid amplitude and frequency greater than zero."
-        }
+        (En, Text::ValidationAc) => "Enter a valid amplitude and frequency greater than zero.",
         (Es, Text::ValidationGeneric) => "Introduce un valor numérico válido.",
         (En, Text::ValidationGeneric) => "Enter a valid numeric value.",
 
@@ -845,7 +841,9 @@ pub fn t(lang: Language, key: Text) -> &'static str {
         (En, Text::ChipCreatedMsg) => "Chip created and added to the component catalog.",
         (Es, Text::Signals) => "Señales",
         (En, Text::Signals) => "Signals",
-        (Es, Text::ActiveGreenHint) => "Los cables y nodos en verde indican estado lógico alto (1).",
+        (Es, Text::ActiveGreenHint) => {
+            "Los cables y nodos en verde indican estado lógico alto (1)."
+        }
         (En, Text::ActiveGreenHint) => "Green wires and nodes indicate logic HIGH (1).",
         (Es, Text::NewEditableTable) => "Nueva tabla editable",
         (En, Text::NewEditableTable) => "New Editable Table",
@@ -863,9 +861,15 @@ pub fn t(lang: Language, key: Text) -> &'static str {
         (En, Text::InputsCount) => "Inputs",
         (Es, Text::Alu1Bit) => "ALU de 1 bit",
         (En, Text::Alu1Bit) => "1-bit ALU",
-        (Es, Text::AluHint) => "Ejemplo combinacional con selección de operación lógica y aritmética.",
-        (En, Text::AluHint) => "Combinational example with logic and arithmetic operation selection.",
-        (Es, Text::ConnectEarlierGate) => "Conecta únicamente salidas de canales o compuertas previas.",
+        (Es, Text::AluHint) => {
+            "Ejemplo combinacional con selección de operación lógica y aritmética."
+        }
+        (En, Text::AluHint) => {
+            "Combinational example with logic and arithmetic operation selection."
+        }
+        (Es, Text::ConnectEarlierGate) => {
+            "Conecta únicamente salidas de canales o compuertas previas."
+        }
         (En, Text::ConnectEarlierGate) => "Connect only outputs from channels or earlier gates.",
         (Es, Text::PlacePartOnGrid) => "Coloca la compuerta en la cuadrícula lógica.",
         (En, Text::PlacePartOnGrid) => "Place the gate on the logic grid.",
@@ -909,7 +913,9 @@ pub fn t(lang: Language, key: Text) -> &'static str {
         (En, Text::KindSchematic) => "Schematic",
         (Es, Text::KindLogic) => "Lógico",
         (En, Text::KindLogic) => "Logic",
-        (Es, Text::Subtitle) => "Simulación de circuitos analógicos, digitales y lógica combinacional",
+        (Es, Text::Subtitle) => {
+            "Simulación de circuitos analógicos, digitales y lógica combinacional"
+        }
         (En, Text::Subtitle) => "Analog, digital circuit simulation and combinational logic",
         (Es, Text::QuickStart) => "Inicio rápido",
         (En, Text::QuickStart) => "Quick Start",
@@ -974,12 +980,8 @@ pub fn t(lang: Language, key: Text) -> &'static str {
         (En, Text::WizardChooseTheme) => "Choose a VS Code color theme",
         (Es, Text::WizardWorkspacePrefs) => "Preferencias del espacio de trabajo",
         (En, Text::WizardWorkspacePrefs) => "Workspace preferences",
-        (Es, Text::WizardAutoUpdates) => {
-            "Comprobar actualizaciones automáticamente al iniciar"
-        }
-        (En, Text::WizardAutoUpdates) => {
-            "Automatically check for updates on startup"
-        }
+        (Es, Text::WizardAutoUpdates) => "Comprobar actualizaciones automáticamente al iniciar",
+        (En, Text::WizardAutoUpdates) => "Automatically check for updates on startup",
         (Es, Text::WizardBack) => "Atrás",
         (En, Text::WizardBack) => "Back",
         (Es, Text::WizardNext) => "Siguiente",
@@ -1031,15 +1033,9 @@ pub fn t(lang: Language, key: Text) -> &'static str {
         (Es, Text::CloseConfirmUnsavedSchematic) => {
             "El circuito esquemático tiene cambios sin guardar."
         }
-        (En, Text::CloseConfirmUnsavedSchematic) => {
-            "The schematic circuit has unsaved changes."
-        }
-        (Es, Text::CloseConfirmUnsavedLogic) => {
-            "El circuito lógico tiene cambios sin guardar."
-        }
-        (En, Text::CloseConfirmUnsavedLogic) => {
-            "The logic circuit has unsaved changes."
-        }
+        (En, Text::CloseConfirmUnsavedSchematic) => "The schematic circuit has unsaved changes.",
+        (Es, Text::CloseConfirmUnsavedLogic) => "El circuito lógico tiene cambios sin guardar.",
+        (En, Text::CloseConfirmUnsavedLogic) => "The logic circuit has unsaved changes.",
         (Es, Text::CloseConfirmBothUnsaved) => {
             "Tanto el esquemático como el circuito lógico tienen cambios sin guardar."
         }
@@ -1138,12 +1134,8 @@ pub fn t(lang: Language, key: Text) -> &'static str {
         (En, Text::EditWire) => "Edit Wire",
         (Es, Text::EditProperties) => "Editar propiedades",
         (En, Text::EditProperties) => "Edit Properties",
-        (Es, Text::SwitchInSimHint) => {
-            "Los interruptores se accionan en la vista de Simulación."
-        }
-        (En, Text::SwitchInSimHint) => {
-            "Switches are toggled in the Simulation view."
-        }
+        (Es, Text::SwitchInSimHint) => "Los interruptores se accionan en la vista de Simulación.",
+        (En, Text::SwitchInSimHint) => "Switches are toggled in the Simulation view.",
         (Es, Text::ClosedOn) => "Cerrado (ON)",
         (En, Text::ClosedOn) => "Closed (ON)",
         (Es, Text::DeleteComponent) => "Eliminar componente",
@@ -1175,9 +1167,7 @@ pub fn translate_catalog_section(lang: Language, raw: &str) -> String {
         "HERRAMIENTAS DE MEDICIÓN Y SEÑAL" | "HERRAMIENTAS DE MEDICION Y SENAL" => {
             Some("MEASUREMENT & SIGNAL TOOLS")
         }
-        "INSTRUMENTOS DE MEDICIÓN" | "INSTRUMENTOS DE MEDICION" => {
-            Some("MEASUREMENT INSTRUMENTS")
-        }
+        "INSTRUMENTOS DE MEDICIÓN" | "INSTRUMENTOS DE MEDICION" => Some("MEASUREMENT INSTRUMENTS"),
         "MIS CHIPS" | "CHIPS CREADOS" | "CHIPS PERSONALIZADOS" => Some("MY CHIPS"),
         _ => translate_subsection_title(body),
     };
@@ -1253,9 +1243,7 @@ pub fn translate_catalog_description(lang: Language, subsection: &str, raw_es: &
 
     let (_, clean_sub) = split_numeric_prefix(subsection.trim());
     let en = match clean_sub {
-        "Baterías" | "Baterias" => {
-            "Maintains a constant DC potential difference between + and −."
-        }
+        "Baterías" | "Baterias" => "Maintains a constant DC potential difference between + and −.",
         "Alimentación y terminales" | "Alimentacion y terminales" => {
             "Identifies a power supply rail or ground reference node."
         }
@@ -1271,9 +1259,7 @@ pub fn translate_catalog_description(lang: Language, subsection: &str, raw_es: &
         }
         "Relevadores" => "Uses a control signal to switch an isolated set of contacts.",
         "Diodos" => "Controls conduction between anode and cathode based on biasing.",
-        "Transistores" => {
-            "Regulates current between two terminals using a control terminal."
-        }
+        "Transistores" => "Regulates current between two terminals using a control terminal.",
         "Compuertas lógicas" | "Compuertas logicas" => {
             "Produces a binary output derived from its logic input signals."
         }

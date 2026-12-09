@@ -64,11 +64,8 @@ fn paint_modal_backdrop(ctx: &egui::Context, id_salt: &str, palette: &ThemePalet
         .interactable(true)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::ZERO,
-                Color32::from_black_alpha(alpha),
-            );
+            ui.painter()
+                .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(alpha));
         });
 }
 
@@ -538,10 +535,7 @@ where
                             .strong(),
                     );
 
-                    if matches!(
-                        props.active_view,
-                        ChromeView::Schematic | ChromeView::Logic
-                    ) {
+                    if matches!(props.active_view, ChromeView::Schematic | ChromeView::Logic) {
                         paint_title_bar_divider(ui, palette);
 
                         // Integrated VS Code-style menus on the left of the title bar with subtle light shading
@@ -695,7 +689,10 @@ fn paint_window_control_button(
     match kind {
         WindowControlKind::Minimize => {
             painter.line_segment(
-                [Pos2::new(c.x - 5.0, c.y + 0.5), Pos2::new(c.x + 5.0, c.y + 0.5)],
+                [
+                    Pos2::new(c.x - 5.0, c.y + 0.5),
+                    Pos2::new(c.x + 5.0, c.y + 0.5),
+                ],
                 stroke,
             );
         }
@@ -1281,19 +1278,11 @@ fn render_language_cards(
                             .strong(),
                     );
                     ui.add_space(3.0);
-                    ui.label(
-                        RichText::new(desc)
-                            .color(palette.text_secondary)
-                            .size(12.0),
-                    );
+                    ui.label(RichText::new(desc).color(palette.text_secondary).size(12.0));
                 });
             });
 
-            if resp
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .clicked()
-                && current != lang_opt
-            {
+            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && current != lang_opt {
                 chosen = Some(lang_opt);
             }
         }
@@ -1437,7 +1426,10 @@ fn paint_theme_preview_card(
     painter.rect_filled(title_bar, CornerRadius::same(2), tp.title_bar_bg);
     for (i, col) in [tp.danger, tp.warning, tp.success].into_iter().enumerate() {
         painter.circle_filled(
-            Pos2::new(title_bar.left() + 6.0 + i as f32 * 6.0, title_bar.center().y),
+            Pos2::new(
+                title_bar.left() + 6.0 + i as f32 * 6.0,
+                title_bar.center().y,
+            ),
             1.7,
             col,
         );
@@ -1764,7 +1756,10 @@ pub fn show_settings_modal(
                                 if ui
                                     .add_enabled(
                                         !checking,
-                                        secondary_button(lang.tr(Text::CheckForUpdatesNow), palette),
+                                        secondary_button(
+                                            lang.tr(Text::CheckForUpdatesNow),
+                                            palette,
+                                        ),
                                     )
                                     .clicked()
                                 {
@@ -1940,12 +1935,15 @@ pub fn show_settings_modal(
                             });
                         });
                         ui.add_space(4.0);
-                        let dir_text = working_dir
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_else(|| match lang {
-                                Language::Es => "Carpeta predeterminada del sistema".to_string(),
-                                Language::En => "Default system folder".to_string(),
-                            });
+                        let dir_text =
+                            working_dir
+                                .map(|p| p.display().to_string())
+                                .unwrap_or_else(|| match lang {
+                                    Language::Es => {
+                                        "Carpeta predeterminada del sistema".to_string()
+                                    }
+                                    Language::En => "Default system folder".to_string(),
+                                });
                         ui.label(
                             RichText::new(dir_text)
                                 .color(palette.text_secondary)
@@ -2040,7 +2038,13 @@ fn paint_compact_theme_option(
     };
 
     let painter = ui.painter();
-    painter.rect(rect, CornerRadius::same(5), fill, stroke, StrokeKind::Inside);
+    painter.rect(
+        rect,
+        CornerRadius::same(5),
+        fill,
+        stroke,
+        StrokeKind::Inside,
+    );
 
     let tp = theme_id.palette();
     let swatch_rect = Rect::from_min_size(
@@ -2201,7 +2205,11 @@ pub fn show_about_modal(
                                     .color(palette.text_secondary)
                                     .strong(),
                             );
-                            ui.label(RichText::new(REPO_OWNER).color(palette.text_primary).strong());
+                            ui.label(
+                                RichText::new(REPO_OWNER)
+                                    .color(palette.text_primary)
+                                    .strong(),
+                            );
                             ui.end_row();
 
                             ui.label(
@@ -2336,12 +2344,7 @@ pub fn show_update_banner(
                         .strong(),
                 );
 
-                let first_line = remote
-                    .message
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .trim();
+                let first_line = remote.message.lines().next().unwrap_or_default().trim();
                 if !first_line.is_empty() {
                     ui.label(
                         RichText::new(truncate_chars(first_line, 56))
@@ -2565,7 +2568,10 @@ pub fn show_update_modal(
             // Footer buttons
             ui.horizontal(|ui| {
                 if ui
-                    .add(secondary_button(lang.tr(Text::UpdateDismissCommit), palette))
+                    .add(secondary_button(
+                        lang.tr(Text::UpdateDismissCommit),
+                        palette,
+                    ))
                     .clicked()
                 {
                     *open = false;
@@ -2903,10 +2909,8 @@ fn render_shortcut_category(
             for (idx, entry) in entries.iter().enumerate() {
                 if idx > 0 {
                     ui.add_space(4.0);
-                    let (sep_rect, _) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 1.0),
-                        Sense::hover(),
-                    );
+                    let (sep_rect, _) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
                     ui.painter().rect_filled(
                         sep_rect,
                         CornerRadius::ZERO,
@@ -2927,11 +2931,7 @@ fn render_shortcut_category(
                         let parts: Vec<&str> = entry.keys.split(" / ").collect();
                         for (p_idx, part) in parts.iter().rev().enumerate() {
                             if p_idx > 0 {
-                                ui.label(
-                                    RichText::new("/")
-                                        .color(palette.text_muted)
-                                        .size(10.5),
-                                );
+                                ui.label(RichText::new("/").color(palette.text_muted).size(10.5));
                             }
                             paint_keycap(ui, part, palette);
                         }
@@ -3190,8 +3190,7 @@ mod tests {
             let _ = ctx.run(raw, |c| {
                 handle_window_resize_edges(c);
 
-                let banner_action =
-                    show_update_banner(c, &status, None, Language::Es, &palette);
+                let banner_action = show_update_banner(c, &status, None, Language::Es, &palette);
                 assert_eq!(banner_action, UpdateBannerAction::None);
 
                 egui::CentralPanel::default().show(c, |ui| {
@@ -3218,8 +3217,7 @@ mod tests {
                     );
                     assert!(!info_resp.clicked());
 
-                    let (icon_rect, _) =
-                        ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+                    let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
                     paint_gear_icon(ui.painter(), icon_rect.center(), 9.0, palette.accent);
                     paint_info_icon(ui.painter(), icon_rect.center(), 9.0, palette.text_primary);
                 });
@@ -3241,17 +3239,11 @@ mod tests {
                     show_about_modal(c, &mut about_open, Language::Es, &palette, None);
                 assert!(!repo_clicked);
 
-                let modal_action = show_update_modal(
-                    c,
-                    &mut update_modal_open,
-                    &status,
-                    Language::En,
-                    &palette,
-                );
+                let modal_action =
+                    show_update_modal(c, &mut update_modal_open, &status, Language::En, &palette);
                 assert_eq!(modal_action, UpdateModalAction::None);
 
-                let close_action =
-                    show_close_confirm_modal(c, true, true, Language::Es, &palette);
+                let close_action = show_close_confirm_modal(c, true, true, Language::Es, &palette);
                 assert_eq!(close_action, CloseConfirmAction::None);
 
                 show_shortcuts_modal(c, &mut shortcuts_open, Language::En, &palette);

@@ -379,7 +379,11 @@ mod tests {
     use super::*;
     use eframe::egui::{Modifiers, RawInput};
 
-    fn run_with_events(events: Vec<Event>, modifiers: Modifiers, editing_text: bool) -> Vec<ShortcutAction> {
+    fn run_with_events(
+        events: Vec<Event>,
+        modifiers: Modifiers,
+        editing_text: bool,
+    ) -> Vec<ShortcutAction> {
         let ctx = egui::Context::default();
         let mut detected = Vec::new();
         let raw = RawInput {
@@ -489,7 +493,14 @@ mod tests {
         let ctrl = Modifiers::CTRL;
 
         // Suppressed while typing in a TextEdit
-        for key in [Key::R, Key::W, Key::H, Key::Delete, Key::Backspace, Key::Escape] {
+        for key in [
+            Key::R,
+            Key::W,
+            Key::H,
+            Key::Delete,
+            Key::Backspace,
+            Key::Escape,
+        ] {
             assert!(
                 run_with_events(vec![key_event(key, none)], none, true).is_empty(),
                 "Expected {key:?} to be suppressed when editing_text=true"

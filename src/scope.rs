@@ -67,6 +67,7 @@ fn time_label(seconds: f64) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn knob(
     ui: &mut egui::Ui,
     label: &str,
@@ -465,7 +466,12 @@ impl Scope {
         let r = response.rect.shrink(5.);
         let p = p.with_clip_rect(r);
         p.rect_filled(r, 3., palette.canvas_bg);
-        p.rect_stroke(r, 3., Stroke::new(1.0_f32, palette.border), StrokeKind::Inside);
+        p.rect_stroke(
+            r,
+            3.,
+            Stroke::new(1.0_f32, palette.border),
+            StrokeKind::Inside,
+        );
         let y_at = |v: f64| {
             r.center().y
                 - r.height() * ((v / volts_div + self.vertical) / 8.).clamp(-100., 100.) as f32
