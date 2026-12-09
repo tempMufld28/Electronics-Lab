@@ -1,0 +1,16 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Electronics Lab
+GenericName=Electronics Circuit Simulator
+GenericName[es]=Laboratorio Virtual de Electrónica
+Comment=Interactive virtual laboratory for analog and digital electronics
+Comment[es]=Laboratorio virtual interactivo de electrónica analógica y digital
+Exec=simulador-electronico
+Icon=electronics-lab
+Terminal=false
+Categories=Education;Science;Electronics;Engineering;
+Keywords=electronics;circuits;simulator;schematic;digital;logic;oscilloscope;
+Keywords[es]=electrónica;circuitos;simulador;esquemático;digital;lógica;osciloscopio;
+StartupNotify=true
+StartupWMClass=simulador-electronico

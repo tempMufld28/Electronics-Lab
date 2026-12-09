@@ -1,0 +1,365 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (e.g. v0.1.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark GitHub Release as a prerelease'
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      msi_version: ${{ steps.meta.outputs.msi_version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Resolve and validate release tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            release_tag="$INPUT_TAG"
+          else
+            release_tag="$REF_NAME"
+          fi
+
+          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "ERROR: Invalid release tag '$release_tag'. Expected semantic version tag like v0.1.0 or v0.1.0-rc.1." >&2
+            exit 1
+          fi
+
+          version="${release_tag#v}"
+          # Windows Installer ProductVersion requires numeric Major.Minor.Build.
+          msi_version="${version%%-*}"
+
+          prerelease="false"
+          if [[ "$INPUT_PRERELEASE" == "true" || "$version" == *-* ]]; then
+            prerelease="true"
+          fi
+
+          {
+            echo "tag=${release_tag}"
+            echo "version=${version}"
+            echo "msi_version=${msi_version}"
+            echo "prerelease=${prerelease}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: Build Linux (.deb, .rpm, .tar.gz)
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GUI system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libssl-dev \
+            pkg-config
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-deb and cargo-generate-rpm
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb,cargo-generate-rpm
+
+      - name: Build release binary
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: cargo build --release --locked
+
+      - name: Build Debian package (.deb)
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cargo deb --no-build \
+            --deb-version "${VERSION}-1" \
+            --output "dist/electronics-lab_${VERSION}_amd64.deb"
+
+      - name: Strip release binary for RPM and tarball
+        run: strip target/release/simulador-electronico
+
+      - name: Build RPM package (.rpm)
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cargo generate-rpm --output "dist/electronics-lab-${VERSION}-1.x86_64.rpm"
+
+      - name: Build Linux portable tarball (.tar.gz)
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash packaging/scripts/package-tarball.sh \
+            --version "$VERSION" \
+            --target "x86_64-unknown-linux-gnu" \
+            --binary "target/release/simulador-electronico" \
+            --output-dir "dist"
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/*
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (.msi, .tar.gz)
+    needs: prepare
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate Windows icon (.ico) from assets/app_icon.png (optional)
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath "assets\app_icon.png" -PathType Leaf) {
+            python packaging/scripts/make-ico.py assets/app_icon.png assets/app_icon.ico
+          } else {
+            Write-Host "No assets/app_icon.png found; skipping Windows .ico generation."
+          }
+
+      - name: Generate RTF license for WiX installer UI
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; raw = Path('LICENSE').read_text(encoding='utf-8'); esc = raw.replace('\\', '\\\\').replace('{', '\\{').replace('}', '\\}').replace('\r\n', '\n').replace('\n', '\\par\n'); out = Path('target/wix/LICENSE.rtf'); out.parent.mkdir(parents=True, exist_ok=True); out.write_text('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Consolas;}}\\f0\\fs18 ' + esc + '}', encoding='ascii', errors='replace')"
+
+      - name: Build release binary
+        shell: pwsh
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: cargo build --release --locked
+
+      - name: Install WiX Toolset v5
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $toolsPath = Join-Path $env:USERPROFILE ".dotnet\tools"
+          $env:PATH = "$toolsPath;$env:PATH"
+          Add-Content -Path $env:GITHUB_PATH -Value $toolsPath
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+
+      - name: Build Windows installer (.msi)
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          MSI_VERSION: ${{ needs.prepare.outputs.msi_version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $wixArgs = @(
+            "build", "packaging\windows\main.wxs",
+            "-arch", "x64",
+            "-ext", "WixToolset.UI.wixext",
+            "-d", "Version=$env:MSI_VERSION",
+            "-d", "BinaryPath=target\release\simulador-electronico.exe",
+            "-d", "LicenseRtf=target\wix\LICENSE.rtf",
+            "-d", "RepoRoot=.",
+            "-o", "dist\electronics-lab-$env:VERSION-x86_64-pc-windows-msvc.msi"
+          )
+          if (Test-Path -LiteralPath "assets\app_icon.ico" -PathType Leaf) {
+            $wixArgs += @("-d", "AppIconPath=assets\app_icon.ico")
+          }
+          wix @wixArgs
+
+      - name: Build Windows portable tarball (.tar.gz)
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $pkgName = "electronics-lab-$env:VERSION-x86_64-pc-windows-msvc"
+          $stageRoot = Join-Path $env:RUNNER_TEMP "stage-windows"
+          $stageDir = Join-Path $stageRoot $pkgName
+          if (Test-Path $stageRoot) {
+            Remove-Item -Recurse -Force $stageRoot
+          }
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+          Copy-Item "target\release\simulador-electronico.exe" -Destination $stageDir
+          Copy-Item "LICENSE" -Destination $stageDir
+          Copy-Item "README.md" -Destination $stageDir
+          if (Test-Path -LiteralPath "README.en.md" -PathType Leaf) {
+            Copy-Item "README.en.md" -Destination $stageDir
+          }
+          if (Test-Path -LiteralPath "assets\app_icon.png" -PathType Leaf) {
+            Copy-Item "assets\app_icon.png" -Destination $stageDir
+          }
+
+          tar.exe -C $stageRoot -czf "dist\$pkgName.tar.gz" $pkgName
+
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish to GitHub Releases and GitHub Packages
+    needs:
+      - prepare
+      - build-linux
+      - build-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          tmp_sums="$(mktemp)"
+          (
+            cd release-assets
+            sha256sum -- * > "$tmp_sums"
+          )
+          mv -- "$tmp_sums" release-assets/SHA256SUMS.txt
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(release-assets/*)
+          if [[ ${#assets[@]} -eq 0 ]]; then
+            echo "ERROR: No release assets found to publish." >&2
+            exit 1
+          fi
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            args=(
+              release create "$RELEASE_TAG"
+              "${assets[@]}"
+              --repo "$GITHUB_REPOSITORY"
+              --title "Electronics Lab ${RELEASE_TAG}"
+              --generate-notes
+              --target "$GITHUB_SHA"
+            )
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh "${args[@]}"
+          fi
+
+      - name: Setup ORAS CLI
+        uses: oras-project/setup-oras@v1
+
+      - name: Publish package bundle to GitHub Packages (ghcr.io)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          GITHUB_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+
+          # GHCR requires lowercase owner/repository paths.
+          owner_lower="${GITHUB_REPOSITORY_OWNER,,}"
+          registry_ref="ghcr.io/${owner_lower}/electronics-lab-packages"
+
+          printf '%s' "$GITHUB_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+          tag_list="$RELEASE_TAG"
+          if [[ "$IS_PRERELEASE" != "true" ]]; then
+            tag_list="${RELEASE_TAG},latest"
+          fi
+
+          cd release-assets
+          oras_files=()
+          for file in *; do
+            [[ -f "$file" ]] || continue
+            case "$file" in
+              *.msi) media_type="application/vnd.microsoft.msi" ;;
+              *.deb) media_type="application/vnd.debian.binary-package" ;;
+              *.rpm) media_type="application/x-rpm" ;;
+              *.tar.gz) media_type="application/gzip" ;;
+              SHA256SUMS.txt) media_type="text/plain" ;;
+              *) media_type="application/octet-stream" ;;
+            esac
+            oras_files+=("${file}:${media_type}")
+          done
+
+          oras push "${registry_ref}:${tag_list}" \
+            --artifact-type "application/vnd.electronics-lab.packages.v1" \
+            --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --annotation "org.opencontainers.image.title=Electronics Lab Packages" \
+            --annotation "org.opencontainers.image.description=Cross-platform release packages (.msi, .deb, .rpm, .tar.gz) and SHA256SUMS for Electronics Lab" \
+            --annotation "org.opencontainers.image.version=${VERSION}" \
+            --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --annotation "org.opencontainers.image.licenses=GPL-3.0-only" \
+            "${oras_files[@]}"

@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WiX v4 / v5 installer definition for Electronics Lab (Windows x64 MSI).
+
+  Build locally with WiX CLI (dotnet tool install -g wix && wix extension add -g WixToolset.UI.wixext):
+    wix build packaging/windows/main.wxs \
+      -arch x64 \
+      -ext WixToolset.UI.wixext \
+      -d Version=0.1.0 \
+      -d BinaryPath=target\release\simulador-electronico.exe \
+      -d AppIconPath=assets\app_icon.ico \        (optional; omit if no icon exists yet)
+      -d LicenseRtf=target\wix\LICENSE.rtf \
+      -d RepoRoot=. \
+      -o dist\electronics-lab-0.1.0-x86_64-pc-windows-msvc.msi
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <?ifndef Version ?>
+    <?define Version = "0.1.0" ?>
+  <?endif ?>
+
+  <?ifndef RepoRoot ?>
+    <?define RepoRoot = "." ?>
+  <?endif ?>
+
+  <?ifndef BinaryPath ?>
+    <?define BinaryPath = "$(var.RepoRoot)\target\release\simulador-electronico.exe" ?>
+  <?endif ?>
+
+  <Package Name="Electronics Lab"
+           Manufacturer="RustyGalaxy734"
+           Version="$(var.Version)"
+           UpgradeCode="8E9A7C3E-4B12-4D5A-9F21-7C6B3A8E1D04"
+           Scope="perMachine"
+           Language="1033">
+
+    <SummaryInformation Description="Electronics Lab - Virtual Analog and Digital Electronics Laboratory"
+                        Manufacturer="RustyGalaxy734" />
+
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Optional application icon and Add/Remove Programs metadata -->
+    <?ifdef AppIconPath ?>
+      <Icon Id="ElectronicsLabIcon.ico" SourceFile="$(var.AppIconPath)" />
+      <Property Id="ARPPRODUCTICON" Value="ElectronicsLabIcon.ico" />
+    <?endif ?>
+    <Property Id="ARPHELPLINK" Value="https://github.com/RustyGalaxy734/Electronics-Lab" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/RustyGalaxy734/Electronics-Lab" />
+    <Property Id="ARPCOMMENTS" Value="Open-source virtual laboratory for analog and digital electronics." />
+
+    <!-- WiX UI with configurable install directory and optional features -->
+    <ui:WixUI Id="WixUI_FeatureTree" />
+    <?ifdef LicenseRtf ?>
+      <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <?endif ?>
+
+    <!-- Directory layout -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Electronics Lab" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Electronics Lab" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <!-- Installed application files -->
+    <ComponentGroup Id="ApplicationComponents" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutableComponent">
+        <File Id="MainExecutableFile"
+              Name="simulador-electronico.exe"
+              Source="$(var.BinaryPath)"
+              KeyPath="yes" />
+      </Component>
+
+      <Component Id="LicenseComponent">
+        <File Id="LicenseFile"
+              Name="LICENSE"
+              Source="$(var.RepoRoot)\LICENSE"
+              KeyPath="yes" />
+      </Component>
+
+      <Component Id="ReadmeEsComponent">
+        <File Id="ReadmeEsFile"
+              Name="README.md"
+              Source="$(var.RepoRoot)\README.md"
+              KeyPath="yes" />
+      </Component>
+
+      <Component Id="ReadmeEnComponent">
+        <File Id="ReadmeEnFile"
+              Name="README.en.md"
+              Source="$(var.RepoRoot)\README.en.md"
+              KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Start Menu shortcut -->
+    <ComponentGroup Id="StartMenuShortcutComponents" Directory="ApplicationProgramsFolder">
+      <Component Id="StartMenuShortcutComponent">
+        <?ifdef AppIconPath ?>
+          <Shortcut Id="ApplicationStartMenuShortcut"
+                    Name="Electronics Lab"
+                    Description="Virtual laboratory for analog and digital electronics"
+                    Target="[#MainExecutableFile]"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Icon="ElectronicsLabIcon.ico" />
+        <?else ?>
+          <Shortcut Id="ApplicationStartMenuShortcut"
+                    Name="Electronics Lab"
+                    Description="Virtual laboratory for analog and digital electronics"
+                    Target="[#MainExecutableFile]"
+                    WorkingDirectory="INSTALLFOLDER" />
+        <?endif ?>
+        <RemoveFolder Id="RemoveApplicationProgramsFolder"
+                      Directory="ApplicationProgramsFolder"
+                      On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\RustyGalaxy734\ElectronicsLab"
+                       Name="StartMenuShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Optional Desktop shortcut -->
+    <ComponentGroup Id="DesktopShortcutComponents" Directory="DesktopFolder">
+      <Component Id="DesktopShortcutComponent">
+        <?ifdef AppIconPath ?>
+          <Shortcut Id="ApplicationDesktopShortcut"
+                    Name="Electronics Lab"
+                    Description="Virtual laboratory for analog and digital electronics"
+                    Target="[#MainExecutableFile]"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Icon="ElectronicsLabIcon.ico" />
+        <?else ?>
+          <Shortcut Id="ApplicationDesktopShortcut"
+                    Name="Electronics Lab"
+                    Description="Virtual laboratory for analog and digital electronics"
+                    Target="[#MainExecutableFile]"
+                    WorkingDirectory="INSTALLFOLDER" />
+        <?endif ?>
+        <RegistryValue Root="HKCU"
+                       Key="Software\RustyGalaxy734\ElectronicsLab"
+                       Name="DesktopShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Feature tree -->
+    <Feature Id="ProductFeature"
+             Title="Electronics Lab"
+             Description="Core Electronics Lab application, documentation, and Start Menu shortcut."
+             Level="1"
+             ConfigurableDirectory="INSTALLFOLDER"
+             AllowAbsent="no">
+      <ComponentGroupRef Id="ApplicationComponents" />
+      <ComponentGroupRef Id="StartMenuShortcutComponents" />
+
+      <Feature Id="DesktopShortcutFeature"
+               Title="Desktop Shortcut"
+               Description="Create an Electronics Lab shortcut on the Desktop."
+               Level="1">
+        <ComponentGroupRef Id="DesktopShortcutComponents" />
+      </Feature>
+    </Feature>
+  </Package>
+</Wix>

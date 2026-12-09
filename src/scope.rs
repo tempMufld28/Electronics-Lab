@@ -1,8 +1,10 @@
 use crate::{
     dc,
+    i18n::{Language, Text},
     model::{AC_GENERATOR, Circuit},
+    theme::ThemePalette,
 };
-use eframe::egui::{self, Color32, Pos2, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, Pos2, Sense, Stroke, StrokeKind, Vec2};
 use std::time::{Duration, Instant};
 
 const SAMPLES: usize = 257;
@@ -72,13 +74,15 @@ fn knob(
     range: f64,
     readout: String,
     accent: Color32,
+    palette: &ThemePalette,
+    lang: Language,
 ) {
     let readout_width = ui
         .painter()
         .layout_no_wrap(
             readout.clone(),
             egui::TextStyle::Monospace.resolve(ui.style()),
-            ui.visuals().text_color(),
+            palette.text_primary,
         )
         .size()
         .x;
@@ -109,21 +113,25 @@ fn knob(
                 let axis = direction(i as f32 / 10.);
                 p.line_segment(
                     [center + axis * 19., center + axis * 22.],
-                    Stroke::new(1.2_f32, Color32::GRAY),
+                    Stroke::new(1.2_f32, palette.text_muted),
                 );
             }
             p.circle(
                 center,
                 16.,
-                Color32::from_rgb(56, 63, 71),
-                Stroke::new(1.4_f32, Color32::from_gray(134)),
+                palette.surface_elevated,
+                Stroke::new(1.4_f32, palette.border),
             );
             let axis = direction((0.5 + *value / (2. * range)) as f32);
             p.line_segment(
                 [center + axis * 5., center + axis * 14.],
                 Stroke::new(2.8_f32, accent),
             );
-            response.on_hover_text("Arrastra o gira la rueda. Doble clic para centrar.");
+            let hint = match lang {
+                Language::Es => "Arrastra o gira la rueda. Doble clic para centrar.",
+                Language::En => "Drag or scroll mouse wheel. Double-click to center.",
+            };
+            response.on_hover_text(hint);
             ui.monospace(readout);
         },
     );
@@ -153,32 +161,54 @@ impl Scope {
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, sim: Option<&Circuit>, time: f64, open: &mut bool) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        sim: Option<&Circuit>,
+        time: f64,
+        open: &mut bool,
+        lang: Language,
+        palette: &ThemePalette,
+    ) {
+        let title = lang.tr(Text::Oscilloscope);
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("osciloscopio"),
             egui::ViewportBuilder::default()
-                .with_title("Osciloscopio")
+                .with_title(title)
                 .with_inner_size([760., 490.])
                 .with_min_inner_size([520., 340.]),
             |view, class| {
+                view.set_visuals(palette.egui_visuals());
                 if view.input(|i| i.viewport().close_requested()) {
                     *open = false;
                     return;
                 }
                 if class == egui::ViewportClass::Embedded {
-                    egui::Window::new("Osciloscopio")
+                    egui::Window::new(title)
                         .default_size([720., 460.])
                         .open(open)
-                        .show(view, |ui| self.panel(ui, sim, time));
+                        .show(view, |ui| self.panel(ui, sim, time, lang, palette));
                 } else {
-                    egui::CentralPanel::default().show(view, |ui| self.panel(ui, sim, time));
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new().fill(palette.panel_bg).inner_margin(10.0))
+                        .show(view, |ui| self.panel(ui, sim, time, lang, palette));
                 }
             },
         );
     }
-    fn panel(&mut self, ui: &mut egui::Ui, sim: Option<&Circuit>, time: f64) {
+    fn panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        sim: Option<&Circuit>,
+        time: f64,
+        lang: Language,
+        palette: &ThemePalette,
+    ) {
         let Some(circuit) = sim else {
-            ui.label("Inicia la simulación con el osciloscopio conectado.");
+            ui.label(match lang {
+                Language::Es => "Inicia la simulación con el osciloscopio conectado.",
+                Language::En => "Start simulation with the oscilloscope connected.",
+            });
             return;
         };
         let probes: Vec<_> = circuit
@@ -187,7 +217,14 @@ impl Scope {
             .filter(|p| p.kind == "Osciloscopio")
             .collect();
         let Some(first) = probes.first() else {
-            ui.label("Coloca un osciloscopio, conecta SIG y REF, y actualiza la simulación.");
+            ui.label(match lang {
+                Language::Es => {
+                    "Coloca un osciloscopio, conecta SIG y REF, y actualiza la simulación."
+                }
+                Language::En => {
+                    "Place an oscilloscope, connect SIG and REF, and update the simulation."
+                }
+            });
             return;
         };
         let selected = probes
@@ -199,7 +236,11 @@ impl Scope {
         self.probe = Some(selected.id);
         let was_live = self.live;
         ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_label("Sonda")
+            let probe_lbl = match lang {
+                Language::Es => "Sonda",
+                Language::En => "Probe",
+            };
+            egui::ComboBox::from_label(probe_lbl)
                 .selected_text(&selected.label)
                 .show_ui(ui, |ui| {
                     for p in probes {
@@ -207,9 +248,29 @@ impl Scope {
                     }
                 });
             ui.separator();
-            ui.selectable_value(&mut self.live, false, "Fijar señal");
-            ui.selectable_value(&mut self.live, true, "En vivo");
-            if ui.button("Centrar y autoescalar").clicked() {
+            ui.selectable_value(
+                &mut self.live,
+                false,
+                match lang {
+                    Language::Es => "Fijar señal",
+                    Language::En => "Hold Signal",
+                },
+            );
+            ui.selectable_value(
+                &mut self.live,
+                true,
+                match lang {
+                    Language::Es => "En vivo",
+                    Language::En => "Live",
+                },
+            );
+            if ui
+                .button(match lang {
+                    Language::Es => "Centrar y autoescalar",
+                    Language::En => "Center & Autoscale",
+                })
+                .clicked()
+            {
                 self.horizontal = 0.;
                 self.vertical = 0.;
                 self.time_scale = 0.;
@@ -224,7 +285,10 @@ impl Scope {
             .find(|c| c.kind == AC_GENERATOR)
             .map_or(50., |c| c.ac.unwrap_or_default().hz);
         if !hz.is_finite() || hz <= 0. {
-            ui.label("La frecuencia debe ser positiva.");
+            ui.label(match lang {
+                Language::Es => "La frecuencia debe ser positiva.",
+                Language::En => "Frequency must be positive.",
+            });
             return;
         }
         if previous_probe != self.probe {
@@ -238,50 +302,73 @@ impl Scope {
             self.hold();
         }
         let default_span = 2. / hz;
-        let horizontal_color = Color32::from_rgb(117, 190, 235);
-        let vertical_color = Color32::from_rgb(148, 223, 141);
+        let horizontal_color = palette.accent;
+        let vertical_color = palette.success;
         let time_div = default_span * 2f64.powf(self.time_scale) / 10.;
         let volts_div = self.volts_div.unwrap_or(1.) * 2f64.powf(self.voltage_scale);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 2.;
             knob(
                 ui,
-                "Tiempo/div",
+                match lang {
+                    Language::Es => "Tiempo/div",
+                    Language::En => "Time/div",
+                },
                 &mut self.time_scale,
                 6.,
                 time_label(time_div),
                 horizontal_color,
+                palette,
+                lang,
             );
             let x_label = time_label(self.horizontal * time_div);
             knob(
                 ui,
-                "Posición H",
+                match lang {
+                    Language::Es => "Posición H",
+                    Language::En => "H Position",
+                },
                 &mut self.horizontal,
                 10.,
                 x_label,
                 horizontal_color,
+                palette,
+                lang,
             );
             knob(
                 ui,
-                "Voltios/div",
+                match lang {
+                    Language::Es => "Voltios/div",
+                    Language::En => "Volts/div",
+                },
                 &mut self.voltage_scale,
                 6.,
                 format!("{volts_div:.3} V"),
                 vertical_color,
+                palette,
+                lang,
             );
             let y_label = format!("{:.3} V", self.vertical * volts_div);
             knob(
                 ui,
-                "Posición V",
+                match lang {
+                    Language::Es => "Posición V",
+                    Language::En => "V Position",
+                },
                 &mut self.vertical,
                 8.,
                 y_label,
                 vertical_color,
+                palette,
+                lang,
             );
         });
         let span = default_span * 2f64.powf(self.time_scale);
         if !span.is_finite() || span <= 0. {
-            ui.label("Base de tiempo fuera de rango.");
+            ui.label(match lang {
+                Language::Es => "Base de tiempo fuera de rango.",
+                Language::En => "Timebase out of range.",
+            });
             return;
         }
         let last = self.sweep.as_ref().or(self.displayed.as_ref());
@@ -341,7 +428,10 @@ impl Scope {
             ui.ctx().request_repaint_after(Duration::from_millis(16));
         }
         let Some(trace) = self.displayed.as_ref() else {
-            ui.label("Capturando señal…");
+            ui.label(match lang {
+                Language::Es => "Capturando señal…",
+                Language::En => "Capturing signal…",
+            });
             return;
         };
         if let Some(e) = &trace.error {
@@ -364,14 +454,18 @@ impl Scope {
         let volts_div = self.volts_div.unwrap_or(auto) * 2f64.powf(self.voltage_scale);
         let left = trace.start;
         let span = trace.span;
-        ui.label(format!("Mín {min:.4} V    Máx {max:.4} V"));
+        ui.label(match lang {
+            Language::Es => format!("Mín {min:.4} V    Máx {max:.4} V"),
+            Language::En => format!("Min {min:.4} V    Max {max:.4} V"),
+        });
         let (response, p) = ui.allocate_painter(
             Vec2::new(ui.available_width(), ui.available_height().max(80.)),
             Sense::hover(),
         );
         let r = response.rect.shrink(5.);
         let p = p.with_clip_rect(r);
-        p.rect_filled(r, 3., Color32::from_rgb(16, 26, 29));
+        p.rect_filled(r, 3., palette.canvas_bg);
+        p.rect_stroke(r, 3., Stroke::new(1.0_f32, palette.border), StrokeKind::Inside);
         let y_at = |v: f64| {
             r.center().y
                 - r.height() * ((v / volts_div + self.vertical) / 8.).clamp(-100., 100.) as f32
@@ -381,20 +475,20 @@ impl Scope {
             let x = r.left() + r.width() * i as f32 / 10.;
             p.line_segment(
                 [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
-                Stroke::new(1.0_f32, Color32::from_gray(58)),
+                Stroke::new(1.0_f32, palette.grid),
             );
         }
         for i in 0..=8 {
             let y = r.top() + r.height() * i as f32 / 8.;
             p.line_segment(
                 [Pos2::new(r.left(), y), Pos2::new(r.right(), y)],
-                Stroke::new(1.0_f32, Color32::from_gray(58)),
+                Stroke::new(1.0_f32, palette.grid),
             );
         }
         let zero = y_at(0.);
         p.line_segment(
             [Pos2::new(r.left(), zero), Pos2::new(r.right(), zero)],
-            Stroke::new(1.0_f32, Color32::from_gray(118)),
+            Stroke::new(1.0_f32, palette.text_muted),
         );
         let points = trace
             .values
@@ -415,7 +509,7 @@ impl Scope {
             let t = left + span * f64::from((pos.x - r.left()) / r.width());
             if let Some((t, v)) = trace.sample(t) {
                 let pt = Pos2::new(x_at(t), y_at(v));
-                let stroke = Stroke::new(1.0_f32, Color32::from_gray(164));
+                let stroke = Stroke::new(1.0_f32, palette.text_secondary);
                 p.line_segment(
                     [Pos2::new(pt.x, r.top()), Pos2::new(pt.x, r.bottom())],
                     stroke,
@@ -424,21 +518,25 @@ impl Scope {
                     [Pos2::new(r.left(), pt.y), Pos2::new(r.right(), pt.y)],
                     stroke,
                 );
-                p.circle_filled(pt, 3.5, Color32::WHITE);
+                p.circle_filled(pt, 3.5, palette.text_primary);
                 let label = format!("t = {}    V = {v:.5} V", time_label(t));
-                let galley = p.layout_no_wrap(label, egui::FontId::monospace(13.), Color32::WHITE);
+                let galley =
+                    p.layout_no_wrap(label, egui::FontId::monospace(13.), palette.text_primary);
                 let x = if pos.x < r.center().x {
                     r.right() - galley.size().x - 8.
                 } else {
                     r.left() + 8.
                 };
                 let label_pos = Pos2::new(x, r.top() + 6.);
-                p.rect_filled(
-                    egui::Rect::from_min_size(label_pos, galley.size()).expand(3.),
+                let box_rect = egui::Rect::from_min_size(label_pos, galley.size()).expand(3.);
+                p.rect_filled(box_rect, 2., palette.surface_elevated);
+                p.rect_stroke(
+                    box_rect,
                     2.,
-                    Color32::from_rgb(38, 47, 53),
+                    Stroke::new(1.0_f32, palette.border),
+                    StrokeKind::Inside,
                 );
-                p.galley(label_pos, galley, Color32::WHITE);
+                p.galley(label_pos, galley, palette.text_primary);
             }
         }
     }
@@ -524,6 +622,7 @@ mod tests {
         let ctx = egui::Context::default();
         let circuit = divider_example();
         let mut scope = Scope::default();
+        let palette = crate::theme::ThemeId::DarkModern.palette();
         let frame = |scope: &mut Scope, time: f64| {
             ctx.run(
                 egui::RawInput {
@@ -532,8 +631,9 @@ mod tests {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .show(ctx, |ui| scope.panel(ui, Some(&circuit), time));
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        scope.panel(ui, Some(&circuit), time, Language::Es, &palette)
+                    });
                 },
             )
         };

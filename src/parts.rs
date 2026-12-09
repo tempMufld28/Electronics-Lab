@@ -193,6 +193,7 @@ pub fn symbol(
     center: Pos2,
     step: f32,
     color: Color32,
+    bg: Color32,
     active: bool,
 ) {
     let at = |x: f32, y: f32| {
@@ -747,7 +748,7 @@ pub fn symbol(
         };
         body(mark);
         if matches!(k.as_str(), "nand" | "nor" | "xnor") {
-            p.circle_filled(at(0.76, 0.), step * 0.1, crate::DARK);
+            p.circle_filled(at(0.76, 0.), step * 0.1, bg);
             circle(0.76, 0., 0.1);
         }
     }

@@ -2,6 +2,11 @@
 name = "simulador-electronico"
 version = "0.1.0"
 edition = "2024"
+description = "Interactive virtual laboratory for analog and digital electronics"
+license = "GPL-3.0-only"
+authors = ["RustyGalaxy734"]
+repository = "https://github.com/RustyGalaxy734/Electronics-Lab"
+readme = "README.md"
 
 [dependencies]
 eframe = "0.33.3"
@@ -9,3 +14,40 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[package.metadata.deb]
+name = "electronics-lab"
+maintainer = "RustyGalaxy734 <RustyGalaxy734@users.noreply.github.com>"
+copyright = "2026, RustyGalaxy734"
+license-file = ["LICENSE", "0"]
+extended-description = """\
+Electronics Lab is an open-source desktop application written in Rust for \
+designing, simulating, and exploring analog and digital electronic circuits \
+interactively."""
+depends = "$auto"
+section = "electronics"
+priority = "optional"
+assets = [
+    ["target/release/simulador-electronico", "usr/bin/simulador-electronico", "755"],
+    ["packaging/linux/electronics-lab.desktop", "usr/share/applications/electronics-lab.desktop", "644"],
+    ["packaging/linux/io.github.rustygalaxy734.electronics-lab.metainfo.xml", "usr/share/metainfo/io.github.rustygalaxy734.electronics-lab.metainfo.xml", "644"],
+    # Uncomment once assets/app_icon.png is added:
+    # ["assets/app_icon.png", "usr/share/icons/hicolor/256x256/apps/electronics-lab.png", "644"],
+    ["README.md", "usr/share/doc/electronics-lab/README.md", "644"],
+    ["README.en.md", "usr/share/doc/electronics-lab/README.en.md", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "electronics-lab"
+auto-req = "auto"
+assets = [
+    { source = "target/release/simulador-electronico", dest = "/usr/bin/simulador-electronico", mode = "755" },
+    { source = "packaging/linux/electronics-lab.desktop", dest = "/usr/share/applications/electronics-lab.desktop", mode = "644" },
+    { source = "packaging/linux/io.github.rustygalaxy734.electronics-lab.metainfo.xml", dest = "/usr/share/metainfo/io.github.rustygalaxy734.electronics-lab.metainfo.xml", mode = "644" },
+    # Uncomment once assets/app_icon.png is added:
+    # { source = "assets/app_icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/electronics-lab.png", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/electronics-lab/README.md", mode = "644", doc = true },
+    { source = "README.en.md", dest = "/usr/share/doc/electronics-lab/README.en.md", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/electronics-lab/LICENSE", mode = "644", doc = true },
+]

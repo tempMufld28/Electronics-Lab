@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.rustygalaxy734.electronics-lab</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+
+  <name>Electronics Lab</name>
+  <summary>Virtual laboratory for analog and digital electronics</summary>
+  <summary xml:lang="es">Laboratorio virtual de electrónica analógica y digital</summary>
+
+  <developer id="io.github.rustygalaxy734">
+    <name>RustyGalaxy734</name>
+  </developer>
+
+  <launchable type="desktop-id">electronics-lab.desktop</launchable>
+
+  <description>
+    <p>
+      Electronics Lab is an open-source desktop application written in Rust for designing,
+      simulating, and exploring analog and digital electronic circuits interactively.
+    </p>
+    <p xml:lang="es">
+      Electronics Lab es una aplicación de escritorio de código abierto desarrollada en Rust
+      para diseñar, simular y explorar circuitos electrónicos analógicos y digitales de manera
+      interactiva.
+    </p>
+    <ul>
+      <li>Graphical schematic editor with grid snapping, zoom, pan, and orthogonal wiring</li>
+      <li xml:lang="es">Editor gráfico de esquemáticos con cuadrícula, zoom, desplazamiento y cableado ortogonal</li>
+      <li>DC nodal circuit simulation with virtual voltmeter, ammeter, and oscilloscope</li>
+      <li xml:lang="es">Simulación nodal de corriente continua con voltímetro, amperímetro y osciloscopio virtual</li>
+      <li>Digital logic circuit editor with truth tables and reusable custom chips</li>
+      <li xml:lang="es">Editor de circuitos lógicos digitales con tablas de verdad y chips personalizados reutilizables</li>
+      <li>Circuit save/load in JSON and schematic/truth-table export to PNG and SVG</li>
+      <li xml:lang="es">Guardado y carga en JSON, además de exportación de esquemáticos en PNG y tablas de verdad en SVG</li>
+    </ul>
+  </description>
+
+  <url type="homepage">https://github.com/RustyGalaxy734/Electronics-Lab</url>
+  <url type="bugtracker">https://github.com/RustyGalaxy734/Electronics-Lab/issues</url>
+  <url type="vcs-browser">https://github.com/RustyGalaxy734/Electronics-Lab</url>
+
+  <categories>
+    <category>Education</category>
+    <category>Science</category>
+    <category>Electronics</category>
+    <category>Engineering</category>
+  </categories>
+
+  <keywords>
+    <keyword>electronics</keyword>
+    <keyword>circuits</keyword>
+    <keyword>simulator</keyword>
+    <keyword>schematic</keyword>
+    <keyword>digital-logic</keyword>
+    <keyword>oscilloscope</keyword>
+  </keywords>
+
+  <provides>
+    <binary>simulador-electronico</binary>
+  </provides>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.1.0" date="2026-04-01">
+      <description>
+        <p>Initial release of Electronics Lab with schematic editor, DC simulation, and digital logic laboratory.</p>
+      </description>
+    </release>
+  </releases>
+</component>
