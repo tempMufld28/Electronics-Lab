@@ -4,11 +4,14 @@ on:
   push:
     tags:
       - 'v*'
+  release:
+    types:
+      - published
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build and publish (e.g. v0.1.0)'
-        required: true
+        description: 'Release tag to build and publish (optional; defaults to v<Cargo.toml version>, e.g. v0.1.0)'
+        required: false
         type: string
       prerelease:
         description: 'Mark GitHub Release as a prerelease'
@@ -17,6 +20,10 @@ on:
         type: boolean
 
 permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -33,33 +40,61 @@ jobs:
       msi_version: ${{ steps.meta.outputs.msi_version }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Resolve and validate release tag
         id: meta
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          RELEASE_EVENT_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
 
+          cargo_version="$(awk '
+            /^\[package\][[:space:]]*$/ { in_pkg = 1; next }
+            in_pkg && /^\[/ { exit }
+            in_pkg && /^[[:space:]]*version[[:space:]]*=/ {
+              sub(/^[^"]*"/, "", $0)
+              sub(/".*$/, "", $0)
+              print $0
+              exit
+            }
+          ' Cargo.toml)"
+
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            release_tag="$INPUT_TAG"
+            if [[ -n "$INPUT_TAG" ]]; then
+              release_tag="$INPUT_TAG"
+            else
+              release_tag="v${cargo_version#v}"
+            fi
+          elif [[ "$EVENT_NAME" == "release" && -n "$RELEASE_EVENT_TAG" ]]; then
+            release_tag="$RELEASE_EVENT_TAG"
           else
             release_tag="$REF_NAME"
           fi
 
-          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+          # Normalize bare semver tags (e.g. 0.1.0 -> v0.1.0) if needed while keeping exact tag_name for release event
+          raw_version="${release_tag#v}"
+          if [[ ! "$raw_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
             echo "ERROR: Invalid release tag '$release_tag'. Expected semantic version tag like v0.1.0 or v0.1.0-rc.1." >&2
             exit 1
           fi
 
-          version="${release_tag#v}"
+          if [[ "$EVENT_NAME" != "release" && "$release_tag" != v* ]]; then
+            release_tag="v${raw_version}"
+          fi
+
+          version="$raw_version"
           # Windows Installer ProductVersion requires numeric Major.Minor.Build.
           msi_version="${version%%-*}"
 
           prerelease="false"
-          if [[ "$INPUT_PRERELEASE" == "true" || "$version" == *-* ]]; then
+          if [[ "$INPUT_PRERELEASE" == "true" || "$RELEASE_EVENT_PRERELEASE" == "true" || "$version" == *-* ]]; then
             prerelease="true"
           fi
 
@@ -191,7 +226,7 @@ jobs:
       - name: Install WiX Toolset v5
         shell: pwsh
         run: |
-          dotnet tool install --global wix --version 5.0.2
+          dotnet tool update --global wix --version 5.0.2
           $toolsPath = Join-Path $env:USERPROFILE ".dotnet\tools"
           $env:PATH = "$toolsPath;$env:PATH"
           Add-Content -Path $env:GITHUB_PATH -Value $toolsPath
@@ -251,12 +286,116 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  build-macos:
+    name: Build macOS (.dmg, .tar.gz)
+    needs: prepare
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: cargo build --release --locked
+
+      - name: Build macOS app bundle (.dmg and .tar.gz)
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          target="$(rustc -vV | awk '/^host:/ { print $2; exit }')"
+          pkg_name="electronics-lab-${VERSION}-${target}"
+          stage_root="${RUNNER_TEMP}/stage-macos"
+          stage_dir="${stage_root}/${pkg_name}"
+          app_dir="${stage_dir}/Electronics Lab.app"
+
+          rm -rf "$stage_root"
+          mkdir -p "${app_dir}/Contents/MacOS" "${app_dir}/Contents/Resources" dist
+
+          cp target/release/simulador-electronico "${app_dir}/Contents/MacOS/simulador-electronico"
+          chmod 755 "${app_dir}/Contents/MacOS/simulador-electronico"
+
+          icon_plist=""
+          if [[ -f "assets/app_icon.png" && ! -L "assets/app_icon.png" ]]; then
+            iconset_dir="${RUNNER_TEMP}/AppIcon.iconset"
+            rm -rf "$iconset_dir"
+            mkdir -p "$iconset_dir"
+            for sz in 16 32 128 256 512; do
+              sips -z "$sz" "$sz" assets/app_icon.png --out "${iconset_dir}/icon_${sz}x${sz}.png" >/dev/null
+              sz2=$((sz * 2))
+              sips -z "$sz2" "$sz2" assets/app_icon.png --out "${iconset_dir}/icon_${sz}x${sz}@2x.png" >/dev/null
+            done
+            if iconutil -c icns "$iconset_dir" -o "${app_dir}/Contents/Resources/AppIcon.icns"; then
+              icon_plist="<key>CFBundleIconFile</key><string>AppIcon</string>"
+            fi
+          fi
+
+          cat > "${app_dir}/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>Electronics Lab</string>
+            <key>CFBundleDisplayName</key>
+            <string>Electronics Lab</string>
+            <key>CFBundleIdentifier</key>
+            <string>io.github.rustygalaxy734.electronics-lab</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleExecutable</key>
+            <string>simulador-electronico</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+            ${icon_plist}
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "$app_dir"
+
+          cp LICENSE "$stage_dir/"
+          cp README.md "$stage_dir/"
+          if [[ -f "README.en.md" ]]; then
+            cp README.en.md "$stage_dir/"
+          fi
+
+          hdiutil create \
+            -volname "Electronics Lab" \
+            -srcfolder "$stage_dir" \
+            -ov \
+            -format UDZO \
+            "dist/${pkg_name}.dmg"
+
+          tar -C "$stage_root" -czf "dist/${pkg_name}.tar.gz" "$pkg_name"
+
+      - name: Upload macOS packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-packages
+          path: dist/*
+          if-no-files-found: error
+
   publish:
     name: Publish to GitHub Releases and GitHub Packages
     needs:
       - prepare
       - build-linux
       - build-windows
+      - build-macos
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -279,43 +418,31 @@ jobs:
           mv -- "$tmp_sums" release-assets/SHA256SUMS.txt
           cat release-assets/SHA256SUMS.txt
 
-      - name: Publish to GitHub Releases
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_SHA: ${{ github.sha }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-          IS_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          assets=(release-assets/*)
-          if [[ ${#assets[@]} -eq 0 ]]; then
-            echo "ERROR: No release assets found to publish." >&2
-            exit 1
-          fi
+      - name: Upload combined release assets artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: electronics-lab-release-assets
+          path: release-assets/*
+          if-no-files-found: error
 
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            args=(
-              release create "$RELEASE_TAG"
-              "${assets[@]}"
-              --repo "$GITHUB_REPOSITORY"
-              --title "Electronics Lab ${RELEASE_TAG}"
-              --generate-notes
-              --target "$GITHUB_SHA"
-            )
-            if [[ "$IS_PRERELEASE" == "true" ]]; then
-              args+=(--prerelease)
-            fi
-            gh "${args[@]}"
-          fi
+      - name: Upload assets to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Electronics Lab ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          overwrite_files: true
+          files: release-assets/*
 
       - name: Setup ORAS CLI
         uses: oras-project/setup-oras@v1
+        with:
+          version: 1.2.2
 
       - name: Publish package bundle to GitHub Packages (ghcr.io)
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
@@ -347,6 +474,7 @@ jobs:
               *.msi) media_type="application/vnd.microsoft.msi" ;;
               *.deb) media_type="application/vnd.debian.binary-package" ;;
               *.rpm) media_type="application/x-rpm" ;;
+              *.dmg) media_type="application/x-apple-diskimage" ;;
               *.tar.gz) media_type="application/gzip" ;;
               SHA256SUMS.txt) media_type="text/plain" ;;
               *) media_type="application/octet-stream" ;;
@@ -358,7 +486,7 @@ jobs:
             --artifact-type "application/vnd.electronics-lab.packages.v1" \
             --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --annotation "org.opencontainers.image.title=Electronics Lab Packages" \
-            --annotation "org.opencontainers.image.description=Cross-platform release packages (.msi, .deb, .rpm, .tar.gz) and SHA256SUMS for Electronics Lab" \
+            --annotation "org.opencontainers.image.description=Cross-platform release packages (.msi, .deb, .rpm, .dmg, .tar.gz) and SHA256SUMS for Electronics Lab" \
             --annotation "org.opencontainers.image.version=${VERSION}" \
             --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --annotation "org.opencontainers.image.licenses=GPL-3.0-only" \
